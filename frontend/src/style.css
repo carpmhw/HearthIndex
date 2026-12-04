@@ -1,0 +1,110 @@
+/* 設計 token：冷色石板藍為主色，琥珀標示待處理；IP／MAC 以「標籤機貼紙」呈現，是介面唯一的裝飾重點。 */
+:root {
+  --ink: #1d2433;
+  --ink-soft: #5a6478;
+  --paper: #f3f5f8;
+  --panel: #ffffff;
+  --line: #d9dee7;
+  --brand: #1f3a5c;
+  --primary: #2b5f9e;
+  --amber: #b7791f;
+  --amber-soft: #fdf3dc;
+  --danger: #b4332c;
+  --tape: #f6e27a;
+  --tape-edge: #e2c94a;
+  --tape-private: #f4d3d0;
+  --tape-private-edge: #dba7a2;
+  --font-sans: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+}
+
+a {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+.page-title {
+  font-size: 1.5rem;
+  letter-spacing: 0.01em;
+}
+
+.section-title {
+  font-size: 1.05rem;
+  margin-bottom: 12px;
+}
+
+.muted {
+  color: var(--ink-soft);
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 18px 20px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (max-width: 767px) {
+  .panel {
+    padding: 14px;
+  }
+
+  .page-title {
+    font-size: 1.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

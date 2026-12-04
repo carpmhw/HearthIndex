@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# OpenCode agent workspace (local tooling, do not commit)
+.opencode/
+.superpowers/
+openspec
+docs

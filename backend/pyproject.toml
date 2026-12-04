@@ -1,0 +1,31 @@
+[project]
+name = "hearthindex"
+version = "0.1.0"
+description = "HearthIndex 家用網路與設備管理系統後端"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.20.1",
+    "apscheduler>=3.11,<4",
+    "argon2-cffi>=25.1.0",
+    "fastapi>=0.165.1",
+    "httpx>=0.29.0",
+    "openpyxl>=3.1.5",
+    "pydantic-settings>=2.16.4",
+    "python-multipart>=0.0.34",
+    "sqlalchemy>=2.1.9",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["ignore:Using `httpx`"]
+
+[tool.ruff]
+line-length = 100

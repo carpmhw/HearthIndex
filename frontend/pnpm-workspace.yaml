@@ -1,0 +1,3 @@
+# vue-demi（@vue-flow/core 的相依套件）需執行安裝腳本以切換到 Vue 3 版本
+allowBuilds:
+  vue-demi: true

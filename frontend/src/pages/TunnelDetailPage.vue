@@ -1,0 +1,214 @@
+<script setup lang="ts">
+import { NButton, NSkeleton, NTag, useDialog } from 'naive-ui'
+import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { api, unwrap, type Schemas } from '../api/client'
+import HostnameDialog from '../components/HostnameDialog.vue'
+import SnapshotPanel from '../components/SnapshotPanel.vue'
+import TunnelDialog from '../components/TunnelDialog.vue'
+import { DEPLOY_LABELS, TUNNEL_CONFIG_LABELS, formatDateTime } from '../utils/format'
+
+type Hostname = Schemas['HostnameOut']
+
+const props = defineProps<{ id: number }>()
+const router = useRouter()
+const dialog = useDialog()
+const tunnel = ref<Schemas['TunnelOut'] | null>(null)
+const devices = ref<Schemas['DeviceOut'][]>([])
+const services = ref<Schemas['ServiceOut'][]>([])
+const sites = ref<Schemas['NginxSiteOut'][]>([])
+const editing = ref(false)
+const hostnameDialog = ref({ show: false, target: null as Hostname | null })
+const paths = ref<Record<number, Schemas['PathSegment'][]>>({})
+
+// 載入 Tunnel 與每個公開網址的完整對外路徑。
+async function load() {
+  tunnel.value = await unwrap(api.GET('/api/tunnels/{tunnel_id}', { params: { path: { tunnel_id: props.id } } }))
+  const entries = await Promise.all(
+    tunnel.value.hostnames.map(async (h) => [h.id, await unwrap(api.GET('/api/tunnel-hostnames/{hostname_id}/path', { params: { path: { hostname_id: h.id } } }))] as const),
+  )
+  paths.value = Object.fromEntries(entries)
+}
+
+onMounted(async () => {
+  await load()
+  const [d, s, n] = await Promise.all([unwrap(api.GET('/api/devices')), unwrap(api.GET('/api/services')), unwrap(api.GET('/api/nginx-sites'))])
+  devices.value = d
+  services.value = s
+  sites.value = n
+})
+
+// 刪除前顯示將一併刪除的公開網址數量。
+function remove() {
+  const count = tunnel.value?.hostnames.length ?? 0
+  dialog.warning({
+    title: '刪除 Tunnel',
+    content: `確定刪除「${tunnel.value?.name}」？將一併刪除 ${count} 個公開網址與所有設定版本。`,
+    positiveText: '刪除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await unwrap(api.DELETE('/api/tunnels/{tunnel_id}', { params: { path: { tunnel_id: props.id } } }))
+      router.push('/tunnels')
+    },
+  })
+}
+
+function removeHostname(h: Hostname) {
+  dialog.warning({
+    title: '刪除公開網址',
+    content: `確定刪除 ${h.hostname}？`,
+    positiveText: '刪除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await unwrap(api.DELETE('/api/tunnel-hostnames/{hostname_id}', { params: { path: { hostname_id: h.id } } }))
+      await load()
+    },
+  })
+}
+</script>
+
+<template>
+  <NSkeleton v-if="!tunnel" text :repeat="6" />
+  <div v-else class="stack">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">{{ tunnel.name }}</h1>
+        <div class="muted">Cloudflare Tunnel<template v-if="tunnel.modified_at">，設定修改於 {{ formatDateTime(tunnel.modified_at) }}</template></div>
+      </div>
+      <div class="actions">
+        <NButton @click="editing = true">編輯</NButton>
+        <NButton type="error" ghost @click="remove">刪除</NButton>
+      </div>
+    </div>
+
+    <section class="panel">
+      <dl class="facts">
+        <div><dt>cloudflared 執行主機</dt><dd><RouterLink :to="`/devices/${tunnel.host.id}`">{{ tunnel.host.name }}</RouterLink></dd></div>
+        <div><dt>Tunnel ID</dt><dd class="mono">{{ tunnel.tunnel_uuid ?? '—' }}</dd></div>
+        <div><dt>設定方式</dt><dd>{{ TUNNEL_CONFIG_LABELS[tunnel.config_method] }}</dd></div>
+        <div><dt>安裝方式</dt><dd>{{ DEPLOY_LABELS[tunnel.install_method] }}</dd></div>
+        <div><dt>建立日</dt><dd>{{ tunnel.created_on ?? '—' }}</dd></div>
+        <div><dt>憑證存放位置</dt><dd>{{ tunnel.credentials_location ?? '—' }}</dd></div>
+      </dl>
+      <p v-if="tunnel.notes" class="notes">{{ tunnel.notes }}</p>
+    </section>
+
+    <section class="panel" aria-labelledby="hosts-title">
+      <div class="section-head">
+        <h2 id="hosts-title" class="section-title">公開網址</h2>
+        <NButton size="small" @click="hostnameDialog = { show: true, target: null }">新增公開網址</NButton>
+      </div>
+      <p v-if="tunnel.hostnames.length === 0" class="muted">尚無公開網址。</p>
+      <ul class="hosts" data-testid="hostname-list">
+        <li v-for="h in tunnel.hostnames" :key="h.id">
+          <div class="host-head">
+            <a :href="`https://${h.hostname}`" target="_blank" rel="noopener" class="hostname">{{ h.hostname }}</a>
+            <NTag v-if="h.access_protected" size="small" type="success" :bordered="false">Access 保護</NTag>
+            <span class="muted small">內部位址 {{ h.internal_address }}</span>
+            <span class="spacer" />
+            <NButton size="tiny" quaternary @click="hostnameDialog = { show: true, target: h }">編輯</NButton>
+            <NButton size="tiny" quaternary type="error" @click="removeHostname(h)">刪除</NButton>
+          </div>
+          <ol class="path" aria-label="對外路徑" data-testid="exposure-path">
+            <li v-for="seg in paths[h.id] ?? []" :key="`${seg.kind}-${seg.id}`">
+              <RouterLink :to="seg.link">{{ seg.label }}</RouterLink>
+            </li>
+          </ol>
+        </li>
+      </ul>
+    </section>
+
+    <SnapshotPanel owner="tunnel" :owner-id="tunnel.id" @saved="load" />
+
+    <TunnelDialog v-model:show="editing" :tunnel="tunnel" :devices="devices" @saved="load" />
+    <HostnameDialog v-model:show="hostnameDialog.show" :tunnel-id="tunnel.id" :hostname="hostnameDialog.target" :services="services" :sites="sites" @saved="load" />
+  </div>
+</template>
+
+<style scoped>
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+}
+
+.facts dt {
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.facts dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+
+.notes {
+  white-space: pre-wrap;
+  margin: 16px 0 0;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.hosts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.hosts > li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.host-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.hostname {
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.small {
+  font-size: 0.88rem;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* 對外路徑以箭頭串接，窄螢幕自動換行 */
+.path {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  font-size: 0.9rem;
+}
+
+.path li:not(:last-child)::after {
+  content: '→';
+  margin-left: 4px;
+  color: var(--ink-soft);
+}
+</style>

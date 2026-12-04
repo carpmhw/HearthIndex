@@ -1,0 +1,458 @@
+"""所有 ORM 模型集中於此，Alembic autogenerate 與匯出功能都從 Base.metadata 取得資料表。"""
+
+from datetime import UTC, date, datetime
+
+from sqlalchemy import JSON, Column, Date, ForeignKey, String, Table, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base, UTCDateTime
+
+
+# 以 UTC 產生時間戳，資料庫一律存 UTC。
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+# 不屬於業務資料、匯出時必須排除的資料表（認證相關與遷移版本）。
+NON_BUSINESS_TABLES = {"users", "sessions", "alembic_version"}
+
+
+# 管理員帳號；系統同時只允許一筆，由 service 層保證。
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+# 伺服器端 session：只存 token 的雜湊，資料庫外洩也無法直接冒用 cookie。
+class UserSession(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_used_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+# 設備類別（例：網路、主機）；只用來分組類型與篩選。
+class DeviceCategory(Base):
+    __tablename__ = "device_categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    types: Mapped[list["DeviceType"]] = relationship(
+        back_populates="category", order_by="DeviceType.sort_order, DeviceType.id"
+    )
+
+
+# 設備類型；field_definitions 定義類型專屬欄位，is_physical 決定是否要求序號與購買日等購買資料。
+class DeviceType(Base):
+    __tablename__ = "device_types"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(
+        ForeignKey("device_categories.id", ondelete="RESTRICT")
+    )
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    is_physical: Mapped[bool] = mapped_column(default=True)
+    field_definitions: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    category: Mapped[DeviceCategory] = relationship(back_populates="types")
+
+
+# 設備：只有名稱與類型必填，其他欄位皆可留空，方便舊設備先登記後補資料。
+# 安裝於／供電來源以 RESTRICT 保護，被參照的設備不能直接刪除。
+class Device(Base):
+    __tablename__ = "devices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    type_id: Mapped[int] = mapped_column(ForeignKey("device_types.id", ondelete="RESTRICT"))
+    installed_in_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="RESTRICT")
+    )
+    power_source_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="RESTRICT")
+    )
+    model: Mapped[str | None] = mapped_column(String(128))
+    serial_number: Mapped[str | None] = mapped_column(String(128))
+    location: Mapped[str | None] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    purchase_date: Mapped[date | None] = mapped_column(Date)
+    purchase_date_precision: Mapped[str] = mapped_column(String(8), default="unknown")
+    purchase_source: Mapped[str | None] = mapped_column(String(128))
+    price: Mapped[float | None]
+    warranty_expires_on: Mapped[date | None] = mapped_column(Date)
+    confidence: Mapped[str] = mapped_column(String(16), default="unknown")
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+    type: Mapped[DeviceType] = relationship()
+    interfaces: Mapped[list["Interface"]] = relationship(
+        back_populates="device",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="Interface.id",
+        foreign_keys="Interface.device_id",
+    )
+
+
+# 網卡：MAC 唯一（允許留空）；「連接到」供第三期接線拓樸使用。是否私人 MAC 由 MAC 推導，不另存。
+class Interface(Base):
+    __tablename__ = "interfaces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    label: Mapped[str | None] = mapped_column(String(64))
+    mac: Mapped[str | None] = mapped_column(String(17), unique=True)
+    connection_type: Mapped[str] = mapped_column(String(8), default="wired")
+    connected_to_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="RESTRICT")
+    )
+    port: Mapped[str | None] = mapped_column(String(64))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    device: Mapped[Device] = relationship(back_populates="interfaces", foreign_keys=[device_id])
+    ip_assignments: Mapped[list["IpAssignment"]] = relationship(
+        back_populates="interface",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="IpAssignment.id",
+    )
+
+    # 掃描狀態（第二期）；沒有紀錄代表從未被掃描看到。
+    presence: Mapped["InterfacePresence | None"] = relationship(lazy="selectin", viewonly=True)
+
+    # 第二個十六進位字元為 2、6、A、E 代表本機管理（私人隨機）位址。
+    @property
+    def is_private_mac(self) -> bool:
+        return self.mac is not None and self.mac[1] in "26AE"
+
+
+# 網段（IPv4 CIDR）。
+class Network(Base):
+    __tablename__ = "networks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    cidr: Mapped[str] = mapped_column(String(18), unique=True)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    zones: Mapped[list["NetworkZone"]] = relationship(
+        back_populates="network",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="NetworkZone.start_int",
+    )
+
+
+# 分區與設備類型的多對多；類型被刪除時對應關係一併移除（類型刪除只受設備使用限制）。
+zone_device_types = Table(
+    "network_zone_device_types",
+    Base.metadata,
+    Column("zone_id", ForeignKey("network_zones.id", ondelete="CASCADE"), primary_key=True),
+    Column("device_type_id", ForeignKey("device_types.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+# 網段內的用途分區；起訖 IP 另存整數方便範圍比較。
+class NetworkZone(Base):
+    __tablename__ = "network_zones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    network_id: Mapped[int] = mapped_column(ForeignKey("networks.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(64))
+    start_int: Mapped[int]
+    end_int: Mapped[int]
+
+    network: Mapped[Network] = relationship(back_populates="zones")
+    device_types: Mapped[list[DeviceType]] = relationship(
+        secondary=zone_device_types, order_by="DeviceType.sort_order, DeviceType.id"
+    )
+
+
+# IP 配置：同網段 IP 唯一、同網卡同網段一筆；observed_ip 由第二期掃描更新。
+class IpAssignment(Base):
+    __tablename__ = "ip_assignments"
+    __table_args__ = (
+        UniqueConstraint("network_id", "ip_int"),
+        UniqueConstraint("interface_id", "network_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    interface_id: Mapped[int] = mapped_column(ForeignKey("interfaces.id", ondelete="CASCADE"))
+    network_id: Mapped[int] = mapped_column(ForeignKey("networks.id", ondelete="RESTRICT"))
+    ip: Mapped[str] = mapped_column(String(15))
+    ip_int: Mapped[int]
+    kind: Mapped[str] = mapped_column(String(16), default="dhcp_reservation")
+    observed_ip: Mapped[str | None] = mapped_column(String(15))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    interface: Mapped[Interface] = relationship(back_populates="ip_assignments")
+    network: Mapped[Network] = relationship()
+
+
+# ── 第二期：掃描、待確認設備、到期項目、提醒與通知 ──
+
+
+# 掃描設定（單列，id 固定為 1）；預設關閉，避免部署後未經確認就開始掃描區網。
+class ScanSettings(Base):
+    __tablename__ = "scan_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    interval_minutes: Mapped[int] = mapped_column(default=30)
+    cidrs: Mapped[list[str]] = mapped_column(JSON, default=lambda: ["192.168.50.0/24"])
+    tool: Mapped[str] = mapped_column(String(16), default="arp-scan")
+    offline_threshold: Mapped[int] = mapped_column(default=3)
+
+
+# 每次掃描的紀錄；error 有值代表該次掃描失敗且未變更任何狀態。
+class ScanRun(Base):
+    __tablename__ = "scan_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    duration_ms: Mapped[int] = mapped_column(default=0)
+    trigger: Mapped[str] = mapped_column(String(16))
+    found_count: Mapped[int] = mapped_column(default=0)
+    new_count: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+# 網卡的在線狀態；沒有這筆紀錄代表從未被掃描看到（未知）。last_ip 用來判斷是否仍在掃描網段內。
+class InterfacePresence(Base):
+    __tablename__ = "interface_presence"
+
+    interface_id: Mapped[int] = mapped_column(
+        ForeignKey("interfaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    state: Mapped[str] = mapped_column(String(8), default="online")
+    missed_count: Mapped[int] = mapped_column(default=0)
+    last_ip: Mapped[str | None] = mapped_column(String(15))
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 掃描看到但未登記的 MAC；同一 MAC 只有一筆，notified 確保「新設備出現」只通知一次。
+class DiscoveredHost(Base):
+    __tablename__ = "discovered_hosts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mac: Mapped[str] = mapped_column(String(17), unique=True)
+    last_ip: Mapped[str | None] = mapped_column(String(15))
+    vendor: Mapped[str | None] = mapped_column(String(128))
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    status: Mapped[str] = mapped_column(String(8), default="pending")
+    interface_id: Mapped[int | None] = mapped_column(
+        ForeignKey("interfaces.id", ondelete="SET NULL")
+    )
+    notified: Mapped[bool] = mapped_column(default=False)
+
+
+# 到期項目（網域、VPS、憑證、訂閱）；關聯設備以 RESTRICT 保護。
+class Renewal(Base):
+    __tablename__ = "renewals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str] = mapped_column(String(16))
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    due_date: Mapped[date] = mapped_column(Date)
+    cost: Mapped[float | None]
+    currency: Mapped[str | None] = mapped_column(String(8))
+    reminder_days: Mapped[list[int]] = mapped_column(JSON, default=list)
+    auto_renew: Mapped[bool] = mapped_column(default=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+# 提醒設定（單列）：保固與 UPS 電池的提醒天數、電池壽命、每日檢查時間。
+class ReminderSettings(Base):
+    __tablename__ = "reminder_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    warranty_days: Mapped[list[int]] = mapped_column(JSON, default=lambda: [30])
+    battery_days: Mapped[list[int]] = mapped_column(JSON, default=lambda: [30])
+    battery_life_years: Mapped[int] = mapped_column(default=3)
+    daily_check_time: Mapped[str] = mapped_column(String(5), default="09:00")
+
+
+# 已發送的提醒門檻；唯一約束保證同一事件同一門檻只發一次。
+class ReminderDelivery(Base):
+    __tablename__ = "reminder_deliveries"
+    __table_args__ = (UniqueConstraint("source_type", "source_id", "due_date", "threshold_days"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_type: Mapped[str] = mapped_column(String(16))
+    source_id: Mapped[int]
+    due_date: Mapped[date] = mapped_column(Date)
+    threshold_days: Mapped[int]
+    sent_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 已處理的到期事件；到期日改變即成為新事件，舊紀錄自然失效。
+class ReminderAck(Base):
+    __tablename__ = "reminder_acks"
+    __table_args__ = (UniqueConstraint("source_type", "source_id", "due_date"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_type: Mapped[str] = mapped_column(String(16))
+    source_id: Mapped[int]
+    due_date: Mapped[date] = mapped_column(Date)
+    acked_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 每日檢查已執行的日期（本地日期），用於開機補做。
+class ReminderCheckRun(Base):
+    __tablename__ = "reminder_check_runs"
+
+    check_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    ran_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 通知設定（單列）：靜音時段（HH:MM，可跨午夜），以系統時區（環境變數）解讀。
+class NotificationSettings(Base):
+    __tablename__ = "notification_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quiet_start: Mapped[str | None] = mapped_column(String(5))
+    quiet_end: Mapped[str | None] = mapped_column(String(5))
+
+
+# 通知佇列兼發送紀錄（outbox）：產生端只寫入這裡，由發送器依靜音時段與重試規則送出。
+class NotificationLog(Base):
+    __tablename__ = "notification_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    retries: Mapped[int] = mapped_column(default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+# ── 第三期：服務、Nginx、Cloudflare Tunnel、設定快照與附件 ──
+
+
+# 服務：公開網址與反向代理不在此存欄位，由 Tunnel 公開網址與 Nginx 站台反查，避免雙向資料不同步。
+# 只有「直接開 Port」的服務才手動填公開網址。
+class Service(Base):
+    __tablename__ = "services"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    port: Mapped[int | None]
+    deploy_method: Mapped[str] = mapped_column(String(16), default="docker")
+    exposure: Mapped[str] = mapped_column(String(16), default="none")
+    direct_public_url: Mapped[str | None] = mapped_column(String(255))
+    backup_method: Mapped[str | None] = mapped_column(String(255))
+    monitor_url: Mapped[str | None] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    host: Mapped[Device] = relationship()
+
+
+# Nginx 反向代理站台；同一主機上 server_name + 監聽 Port 唯一。
+class NginxSite(Base):
+    __tablename__ = "nginx_sites"
+    __table_args__ = (UniqueConstraint("host_device_id", "server_name", "listen_port"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    server_name: Mapped[str] = mapped_column(String(255))
+    upstream_service_id: Mapped[int | None] = mapped_column(
+        ForeignKey("services.id", ondelete="RESTRICT")
+    )
+    listen_port: Mapped[int] = mapped_column(default=80)
+    ssl_source: Mapped[str] = mapped_column(String(24), default="none")
+    config_path: Mapped[str | None] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    host: Mapped[Device] = relationship()
+    upstream: Mapped[Service | None] = relationship()
+
+
+# Cloudflare Tunnel；只記錄憑證「存放在哪裡」，絕不保存憑證本身。
+class Tunnel(Base):
+    __tablename__ = "tunnels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    tunnel_uuid: Mapped[str | None] = mapped_column(String(36), unique=True)
+    config_method: Mapped[str] = mapped_column(String(16), default="config_yml")
+    host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    install_method: Mapped[str] = mapped_column(String(16), default="docker")
+    created_on: Mapped[date | None] = mapped_column(Date)
+    credentials_location: Mapped[str | None] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    host: Mapped[Device] = relationship()
+    hostnames: Mapped[list["TunnelHostname"]] = relationship(
+        back_populates="tunnel",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="TunnelHostname.hostname",
+    )
+
+
+# Tunnel 的公開網址（主機名稱全域唯一）；可經由 Nginx 站台再到服務。
+class TunnelHostname(Base):
+    __tablename__ = "tunnel_hostnames"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tunnel_id: Mapped[int] = mapped_column(ForeignKey("tunnels.id", ondelete="CASCADE"))
+    hostname: Mapped[str] = mapped_column(String(255), unique=True)
+    service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    nginx_site_id: Mapped[int | None] = mapped_column(
+        ForeignKey("nginx_sites.id", ondelete="RESTRICT")
+    )
+    internal_address: Mapped[str] = mapped_column(String(255))
+    access_protected: Mapped[bool] = mapped_column(default=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    tunnel: Mapped[Tunnel] = relationship(back_populates="hostnames")
+    service: Mapped[Service | None] = relationship()
+    nginx_site: Mapped[NginxSite | None] = relationship()
+
+
+# Nginx 站台與 Tunnel 共用的設定快照；每次內容改變新增一筆，created_at 即修改時間。
+# owner 是多型參照（無外鍵），刪除站台或 Tunnel 時由程式一併刪除。
+class ConfigSnapshot(Base):
+    __tablename__ = "config_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_type: Mapped[str] = mapped_column(String(16))
+    owner_id: Mapped[int]
+    content: Mapped[str] = mapped_column(Text)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 設備附件的中繼資料；檔案以 UUID 名稱存於資料目錄，避免使用者檔名造成路徑穿越。
+class Attachment(Base):
+    __tablename__ = "attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    stored_name: Mapped[str] = mapped_column(String(64), unique=True)
+    original_name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int]
+    description: Mapped[str | None] = mapped_column(String(255))
+    uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime)
