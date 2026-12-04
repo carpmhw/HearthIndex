@@ -1,0 +1,10 @@
+**/node_modules
+**/.venv
+**/__pycache__
+frontend/dist
+frontend/test-results
+backend/data
+backend/app/static
+.git
+openspec
+docs

@@ -1,0 +1,291 @@
+<script setup lang="ts">
+import {
+  NAutoComplete,
+  NButton,
+  NDatePicker,
+  NForm,
+  NFormItem,
+  NInput,
+  NInputNumber,
+  NRadioButton,
+  NRadioGroup,
+  NSelect,
+  NSkeleton,
+  NSwitch,
+  useMessage,
+} from 'naive-ui'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ApiError, api, unwrap, type Schemas } from '../api/client'
+import { useCatalog } from '../composables/useCatalog'
+import {
+  CONFIDENCE_LABELS,
+  PRECISION_LABELS,
+  STATUS_LABELS,
+  isoDateToTimestamp,
+  timestampToIsoDate,
+  toOptions,
+} from '../utils/format'
+
+type DeviceIn = Schemas['DeviceIn']
+type FieldDefinition = Schemas['FieldDefinition']
+
+const props = defineProps<{ id?: number }>()
+const router = useRouter()
+const message = useMessage()
+const catalog = useCatalog()
+
+const loading = ref(true)
+const saving = ref(false)
+const fieldError = ref<{ field: string | null; message: string } | null>(null)
+const allDevices = ref<Schemas['DeviceOut'][]>([])
+const locations = ref<string[]>([])
+
+const form = reactive({
+  name: '',
+  type_id: null as number | null,
+  installed_in_id: null as number | null,
+  power_source_id: null as number | null,
+  model: '',
+  serial_number: '',
+  location: '',
+  status: 'active' as DeviceIn['status'],
+  purchase_date: null as number | null,
+  purchase_date_precision: 'unknown' as NonNullable<DeviceIn['purchase_date_precision']>,
+  purchase_source: '',
+  price: null as number | null,
+  warranty_expires_on: null as number | null,
+  confidence: 'unknown' as NonNullable<DeviceIn['confidence']>,
+  attributes: {} as Record<string, unknown>,
+  notes: '',
+})
+
+onMounted(async () => {
+  const [, devices, locs] = await Promise.all([
+    catalog.reload(),
+    unwrap(api.GET('/api/devices', { params: { query: { include_inactive: true } } })),
+    unwrap(api.GET('/api/devices/locations')),
+  ])
+  allDevices.value = devices
+  locations.value = locs
+  if (props.id) {
+    const d = await unwrap(api.GET('/api/devices/{device_id}', { params: { path: { device_id: props.id } } }))
+    Object.assign(form, {
+      name: d.name,
+      type_id: d.type_id,
+      installed_in_id: d.installed_in?.id ?? null,
+      power_source_id: d.power_source?.id ?? null,
+      model: d.model ?? '',
+      serial_number: d.serial_number ?? '',
+      location: d.location ?? '',
+      status: d.status,
+      purchase_date: isoDateToTimestamp(d.purchase_date),
+      purchase_date_precision: d.purchase_date_precision,
+      purchase_source: d.purchase_source ?? '',
+      price: d.price,
+      warranty_expires_on: isoDateToTimestamp(d.warranty_expires_on),
+      confidence: d.confidence,
+      attributes: { ...d.attributes },
+      notes: d.notes ?? '',
+    })
+  }
+  loading.value = false
+})
+
+const definitions = computed<FieldDefinition[]>(() => catalog.typeById(form.type_id)?.field_definitions ?? [])
+
+// 安裝於／供電來源的候選設備（排除自己）；供電來源把 UPS 排在前面。
+const parentOptions = computed(() =>
+  allDevices.value.filter((d) => d.id !== props.id).map((d) => ({ label: `${d.name}（${d.type_name}）`, value: d.id })),
+)
+const powerOptions = computed(() => {
+  const others = allDevices.value.filter((d) => d.id !== props.id)
+  const ups = others.filter((d) => d.type_name === 'UPS')
+  const rest = others.filter((d) => d.type_name !== 'UPS')
+  return [...ups, ...rest].map((d) => ({ label: `${d.name}（${d.type_name}）`, value: d.id }))
+})
+
+// 依精確度切換日期元件的粒度：年只選年、月只選年月。
+const pickerType = computed(() => ({ day: 'date', month: 'month', year: 'year' })[form.purchase_date_precision as 'day'] as 'date')
+
+// 錯誤訊息只顯示在對應欄位；沒有欄位資訊的錯誤以全域訊息顯示。
+function feedback(field: string) {
+  return fieldError.value?.field === field ? fieldError.value.message : undefined
+}
+
+function status(field: string) {
+  return fieldError.value?.field === field ? ('error' as const) : undefined
+}
+
+// 組出 API 主體：空字串交給後端轉成未填，日期轉回 YYYY-MM-DD。
+function payload(): DeviceIn {
+  return {
+    ...form,
+    type_id: form.type_id as number,
+    purchase_date: timestampToIsoDate(form.purchase_date),
+    warranty_expires_on: timestampToIsoDate(form.warranty_expires_on),
+  }
+}
+
+// 儲存後前往設備頁；欄位錯誤標在欄位上。
+async function save() {
+  fieldError.value = null
+  if (!form.type_id) {
+    fieldError.value = { field: 'type_id', message: '請選擇類型' }
+    return
+  }
+  saving.value = true
+  try {
+    const body = payload()
+    const saved = props.id
+      ? await unwrap(api.PUT('/api/devices/{device_id}', { params: { path: { device_id: props.id } }, body }))
+      : await unwrap(api.POST('/api/devices', { body }))
+    message.success(props.id ? '已儲存' : '已新增設備')
+    router.push(`/devices/${saved.id}`)
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e
+    fieldError.value = { field: e.field, message: e.message }
+    if (!e.field) message.error(e.message)
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="stack">
+    <div class="page-head">
+      <h1 class="page-title">{{ id ? '編輯設備' : '新增設備' }}</h1>
+    </div>
+    <NSkeleton v-if="loading" text :repeat="8" />
+    <form v-else class="panel" @submit.prevent="save">
+      <NForm label-placement="top" :show-require-mark="true">
+        <div class="grid">
+          <NFormItem label="名稱" required :feedback="feedback('name')" :validation-status="status('name')">
+            <NInput v-model:value="form.name" placeholder="例：客廳電視" :input-props="{ name: 'name' }" />
+          </NFormItem>
+          <NFormItem label="類型" required :feedback="feedback('type_id')" :validation-status="status('type_id')">
+            <NSelect v-model:value="form.type_id" :options="catalog.typeOptions.value" filterable placeholder="選擇類型" data-testid="type-select" />
+          </NFormItem>
+          <NFormItem label="狀態">
+            <NSelect v-model:value="form.status" :options="toOptions(STATUS_LABELS)" />
+          </NFormItem>
+          <NFormItem label="資料可信度">
+            <NRadioGroup v-model:value="form.confidence">
+              <NRadioButton v-for="o in toOptions(CONFIDENCE_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
+            </NRadioGroup>
+          </NFormItem>
+          <NFormItem label="位置">
+            <NAutoComplete v-model:value="form.location" :options="locations.filter((l) => l.includes(form.location)).map((l) => ({ label: l, value: l }))" placeholder="房間或機櫃" />
+          </NFormItem>
+          <NFormItem label="型號">
+            <NInput v-model:value="form.model" />
+          </NFormItem>
+          <NFormItem label="序號">
+            <NInput v-model:value="form.serial_number" :input-props="{ name: 'serial_number' }" />
+          </NFormItem>
+          <NFormItem label="安裝於" :feedback="feedback('installed_in_id')" :validation-status="status('installed_in_id')">
+            <NSelect v-model:value="form.installed_in_id" :options="parentOptions" filterable clearable placeholder="例：硬碟裝在哪台 NAS" />
+          </NFormItem>
+          <NFormItem label="供電來源" :feedback="feedback('power_source_id')" :validation-status="status('power_source_id')">
+            <NSelect v-model:value="form.power_source_id" :options="powerOptions" filterable clearable placeholder="接在哪台 UPS" />
+          </NFormItem>
+        </div>
+
+        <h2 class="section-title">購買與保固</h2>
+        <div class="grid">
+          <NFormItem label="購買日精確度">
+            <NRadioGroup v-model:value="form.purchase_date_precision">
+              <NRadioButton v-for="o in toOptions(PRECISION_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
+            </NRadioGroup>
+          </NFormItem>
+          <NFormItem v-if="form.purchase_date_precision !== 'unknown'" label="購買日" :feedback="feedback('purchase_date')" :validation-status="status('purchase_date')">
+            <NDatePicker v-model:value="form.purchase_date" :type="pickerType" clearable class="full" />
+          </NFormItem>
+          <NFormItem label="購買來源">
+            <NInput v-model:value="form.purchase_source" placeholder="例：電商、實體店" />
+          </NFormItem>
+          <NFormItem label="價格" :feedback="feedback('price')" :validation-status="status('price')">
+            <NInputNumber v-model:value="form.price" :min="0" clearable class="full" />
+          </NFormItem>
+          <NFormItem label="保固到期日">
+            <NDatePicker v-model:value="form.warranty_expires_on" type="date" clearable class="full" />
+          </NFormItem>
+        </div>
+
+        <template v-if="definitions.length">
+          <h2 class="section-title">{{ catalog.typeById(form.type_id)?.name }} 專屬欄位</h2>
+          <div class="grid">
+            <NFormItem
+              v-for="def in definitions"
+              :key="def.key"
+              :label="def.label"
+              :required="def.required"
+              :feedback="feedback(`attributes.${def.key}`)"
+              :validation-status="status(`attributes.${def.key}`)"
+            >
+              <NInputNumber
+                v-if="def.type === 'number'"
+                :value="(form.attributes[def.key] as number | null) ?? null"
+                clearable
+                class="full"
+                @update:value="(v) => (form.attributes[def.key] = v)"
+              />
+              <NDatePicker
+                v-else-if="def.type === 'date'"
+                type="date"
+                clearable
+                class="full"
+                :value="isoDateToTimestamp(form.attributes[def.key] as string | null)"
+                @update:value="(v: number | null) => (form.attributes[def.key] = timestampToIsoDate(v))"
+              />
+              <NSwitch
+                v-else-if="def.type === 'boolean'"
+                :value="(form.attributes[def.key] as boolean | undefined) ?? false"
+                @update:value="(v: boolean) => (form.attributes[def.key] = v)"
+              />
+              <NSelect
+                v-else-if="def.type === 'select'"
+                :value="(form.attributes[def.key] as string | null) ?? null"
+                :options="def.options!.map((o) => ({ label: o, value: o }))"
+                clearable
+                @update:value="(v: string | null) => (form.attributes[def.key] = v)"
+              />
+              <NInput v-else :value="(form.attributes[def.key] as string | null) ?? ''" @update:value="(v: string) => (form.attributes[def.key] = v)" />
+            </NFormItem>
+          </div>
+        </template>
+
+        <NFormItem label="備註">
+          <NInput v-model:value="form.notes" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" />
+        </NFormItem>
+      </NForm>
+      <div class="actions">
+        <NButton @click="router.back()">取消</NButton>
+        <NButton type="primary" attr-type="submit" :loading="saving">{{ id ? '儲存' : '新增設備' }}</NButton>
+      </div>
+    </form>
+  </div>
+</template>
+
+<style scoped>
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  column-gap: 20px;
+}
+
+.section-title {
+  margin-top: 8px;
+}
+
+.full {
+  width: 100%;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+</style>

@@ -1,0 +1,181 @@
+from tests.helpers import make_device, type_id
+
+
+def test_create_with_name_and_type_only(client):
+    device = make_device(client, "客廳電視", "娛樂")
+    assert device["status"] == "active"
+    assert device["confidence"] == "unknown"
+    assert device["purchase_date"] is None
+
+
+def test_missing_type_is_422(client):
+    assert client.post("/api/devices", json={"name": "X"}).status_code == 422
+
+
+def test_invalid_status_is_422(client):
+    body = {"name": "X", "type_id": type_id(client, "IoT"), "status": "報廢"}
+    assert client.post("/api/devices", json=body).status_code == 422
+
+
+def test_year_precision_stores_first_day(client):
+    device = make_device(
+        client, "舊 NAS", "NAS", purchase_date="2019-07-15", purchase_date_precision="year"
+    )
+    assert device["purchase_date"] == "2019-01-01"
+    assert device["purchase_date_precision"] == "year"
+
+
+def test_unknown_precision_drops_date(client):
+    device = make_device(client, "X", purchase_date="2019-07-15", purchase_date_precision="unknown")
+    assert device["purchase_date"] is None
+
+
+def test_precision_without_date_is_422(client):
+    body = {"name": "X", "type_id": type_id(client, "IoT"), "purchase_date_precision": "day"}
+    assert client.post("/api/devices", json=body).status_code == 422
+
+
+def test_number_attribute_rejects_text(client):
+    body = {"name": "NAS-1", "type_id": type_id(client, "NAS"), "attributes": {"bay_count": "四"}}
+    response = client.post("/api/devices", json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"]["field"] == "attributes.bay_count"
+
+
+def test_unknown_attribute_keys_are_preserved(client):
+    device = make_device(client, "NAS-1", "NAS", attributes={"bay_count": 4, "legacy": "x"})
+    assert device["attributes"] == {"bay_count": 4, "legacy": "x"}
+
+
+def test_removed_field_value_still_visible(client):
+    device = make_device(client, "NAS-1", "NAS", attributes={"bay_count": 4})
+    nas = next(t for t in client.get("/api/device-types").json() if t["name"] == "NAS")
+    nas["field_definitions"] = [f for f in nas["field_definitions"] if f["key"] != "bay_count"]
+    client.put(f"/api/device-types/{nas['id']}", json=nas)
+    assert client.get(f"/api/devices/{device['id']}").json()["attributes"]["bay_count"] == 4
+
+
+def test_disk_installed_in_nas(client):
+    nas = make_device(client, "NAS-1", "NAS")
+    disk = make_device(client, "硬碟 A", "硬碟", installed_in_id=nas["id"])
+    assert disk["installed_in"] == {"id": nas["id"], "name": "NAS-1"}
+    detail = client.get(f"/api/devices/{nas['id']}").json()
+    assert [c["name"] for c in detail["children"]] == ["硬碟 A"]
+    assert client.get(f"/api/devices/{disk['id']}").json()["parent_chain"][0]["name"] == "NAS-1"
+
+
+def test_installation_cycle_rejected(client):
+    host = make_device(client, "Proxmox-1", "Proxmox 主機")
+    vm = make_device(client, "VM-1", "虛擬機", installed_in_id=host["id"])
+    body = {"name": "Proxmox-1", "type_id": host["type_id"], "installed_in_id": vm["id"]}
+    response = client.put(f"/api/devices/{host['id']}", json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "installation_cycle"
+
+
+def test_self_reference_rejected(client):
+    ups = make_device(client, "UPS-1", "UPS")
+    body = {"name": "UPS-1", "type_id": ups["type_id"], "power_source_id": ups["id"]}
+    assert client.put(f"/api/devices/{ups['id']}", json=body).status_code == 422
+
+
+def test_delete_nas_with_children_conflicts(client):
+    nas = make_device(client, "NAS-1", "NAS")
+    make_device(client, "硬碟 A", "硬碟", installed_in_id=nas["id"])
+    response = client.delete(f"/api/devices/{nas['id']}")
+    assert response.status_code == 409
+    assert response.json()["detail"]["conflicts"][0]["name"] == "硬碟 A"
+
+
+def test_delete_ups_powering_devices_conflicts(client):
+    ups = make_device(client, "UPS-1", "UPS")
+    make_device(client, "NAS-1", "NAS", power_source_id=ups["id"])
+    assert client.delete(f"/api/devices/{ups['id']}").status_code == 409
+
+
+def test_delete_device_removes_interfaces(client):
+    phone = make_device(client, "手機", "行動裝置")
+    client.post(f"/api/devices/{phone['id']}/interfaces", json={"mac": "A4:83:E7:12:34:56"})
+    assert client.delete(f"/api/devices/{phone['id']}").status_code == 204
+    assert client.get(f"/api/devices/{phone['id']}").status_code == 404
+    other = make_device(client, "平板", "行動裝置")
+    reused = client.post(
+        f"/api/devices/{other['id']}/interfaces", json={"mac": "A4:83:E7:12:34:56"}
+    )
+    assert reused.status_code == 201
+
+
+def _names(client, **params):
+    return [d["name"] for d in client.get("/api/devices", params=params).json()]
+
+
+def test_search_by_mac_fragment_ignores_separators(client):
+    phone = make_device(client, "手機", "行動裝置")
+    make_device(client, "電視", "娛樂")
+    client.post(f"/api/devices/{phone['id']}/interfaces", json={"mac": "A4:83:E7:12:34:56"})
+    assert _names(client, q="a4:83") == ["手機"]
+    assert _names(client, q="a4-83-e7") == ["手機"]
+
+
+def test_search_by_name_model_serial_notes(client):
+    make_device(client, "客廳電視", "娛樂", model="KD-55", serial_number="SN123", notes="壁掛")
+    assert _names(client, q="kd-55") == ["客廳電視"]
+    assert _names(client, q="sn123") == ["客廳電視"]
+    assert _names(client, q="壁掛") == ["客廳電視"]
+    assert _names(client, q="不存在") == []
+
+
+def test_filters_combine(client):
+    make_device(client, "電視", "娛樂", location="客廳")
+    make_device(client, "插座", "IoT", location="客廳")
+    make_device(client, "燈", "IoT", location="臥室")
+    assert _names(client, type_id=type_id(client, "IoT"), location="客廳") == ["插座"]
+    assert sorted(_names(client, location="客廳")) == ["插座", "電視"]
+
+
+def test_retired_hidden_by_default(client):
+    make_device(client, "舊手機", "行動裝置", status="retired")
+    make_device(client, "新手機", "行動裝置")
+    assert _names(client) == ["新手機"]
+    assert sorted(_names(client, include_inactive=True)) == ["新手機", "舊手機"]
+    assert _names(client, status="retired") == ["舊手機"]
+
+
+def _pending(client):
+    return {d["name"]: d["missing"] for d in client.get("/api/devices/pending").json()}
+
+
+def test_pending_lists_missing_serial(client):
+    make_device(
+        client,
+        "路由器",
+        "路由器",
+        confidence="confirmed",
+        purchase_date="2022-01-01",
+        purchase_date_precision="day",
+    )
+    assert _pending(client) == {"路由器": ["serial_number"]}
+
+
+def test_pending_skips_virtual_machine_purchase_data(client):
+    make_device(client, "VM-1", "虛擬機", confidence="confirmed")
+    assert _pending(client) == {}
+
+
+def test_pending_excludes_complete_and_retired(client):
+    make_device(
+        client,
+        "完整",
+        "NAS",
+        confidence="confirmed",
+        serial_number="S1",
+        purchase_date="2022-01-01",
+        purchase_date_precision="day",
+    )
+    make_device(client, "淘汰", "NAS", status="retired")
+    assert _pending(client) == {}
+
+
+def test_pending_lists_estimated_confidence(client):
+    make_device(client, "VM-2", "虛擬機", confidence="estimated")
+    assert _pending(client) == {"VM-2": ["confidence"]}

@@ -1,0 +1,212 @@
+"""設備、網卡、IP 配置的 API 輸入輸出模型，以及由 ORM 組出輸出的轉換函數。"""
+
+from collections.abc import Callable
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, BeforeValidator, Field
+
+from app.models import Device, Interface, IpAssignment
+from app.services import addressing
+from app.services.devices import missing_items
+
+DeviceStatus = Literal["active", "idle", "retired", "transferred"]
+Confidence = Literal["confirmed", "estimated", "unknown"]
+DatePrecision = Literal["day", "month", "year", "unknown"]
+ConnectionType = Literal["wired", "2.4g", "5g", "6g"]
+IpKind = Literal["dhcp_reservation", "static"]
+
+
+# 選填文字欄位：去除前後空白，空字串一律視為未填（存 NULL），避免「有填但是空白」的假資料。
+def _blank_to_none(value: object) -> object:
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+OptionalText = Annotated[
+    Annotated[str, Field(max_length=128)] | None, BeforeValidator(_blank_to_none)
+]
+OptionalLongText = Annotated[
+    Annotated[str, Field(max_length=10000)] | None, BeforeValidator(_blank_to_none)
+]
+
+
+class Ref(BaseModel):
+    id: int
+    name: str
+
+
+class DeviceIn(BaseModel):
+    name: Annotated[str, BeforeValidator(_blank_to_none), Field(min_length=1, max_length=128)]
+    type_id: int
+    installed_in_id: int | None = None
+    power_source_id: int | None = None
+    model: OptionalText = None
+    serial_number: OptionalText = None
+    location: OptionalText = None
+    status: DeviceStatus = "active"
+    purchase_date: date | None = None
+    purchase_date_precision: DatePrecision = "unknown"
+    purchase_source: OptionalText = None
+    price: float | None = Field(default=None, ge=0)
+    warranty_expires_on: date | None = None
+    confidence: Confidence = "unknown"
+    attributes: dict = {}
+    notes: OptionalLongText = None
+
+
+class IpAssignmentIn(BaseModel):
+    ip: str = Field(min_length=1, max_length=15)
+    network_id: int | None = None
+    kind: IpKind = "dhcp_reservation"
+    notes: OptionalLongText = None
+
+
+class IpAssignmentOut(BaseModel):
+    id: int
+    interface_id: int
+    network_id: int
+    network_name: str
+    ip: str
+    kind: IpKind
+    observed_ip: str | None
+    zone_name: str | None
+    zone_warning: str | None
+    notes: str | None
+
+
+class InterfaceIn(BaseModel):
+    label: OptionalText = None
+    mac: OptionalText = None
+    connection_type: ConnectionType = "wired"
+    connected_to_id: int | None = None
+    port: OptionalText = None
+    notes: OptionalLongText = None
+
+
+class InterfaceOut(BaseModel):
+    id: int
+    device_id: int
+    label: str | None
+    mac: str | None
+    is_private_mac: bool
+    connection_type: ConnectionType
+    connected_to: Ref | None
+    port: str | None
+    notes: str | None
+    ip_assignments: list[IpAssignmentOut]
+
+
+class DeviceOut(BaseModel):
+    id: int
+    name: str
+    type_id: int
+    type_name: str
+    category_id: int
+    category_name: str
+    is_physical: bool
+    installed_in: Ref | None
+    power_source: Ref | None
+    model: str | None
+    serial_number: str | None
+    location: str | None
+    status: DeviceStatus
+    purchase_date: date | None
+    purchase_date_precision: DatePrecision
+    purchase_source: str | None
+    price: float | None
+    warranty_expires_on: date | None
+    confidence: Confidence
+    attributes: dict
+    last_seen_at: datetime | None
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+    interfaces: list[InterfaceOut]
+    missing: list[str]
+
+
+class DeviceChild(Ref):
+    type_name: str
+    attributes: dict
+
+
+class DeviceDetailOut(DeviceOut):
+    parent_chain: list[Ref]
+    children: list[DeviceChild]
+    powered_devices: list[Ref]
+
+
+# 可為 None 的關聯設備轉成 {id, name}。
+def _ref(device: Device | None) -> Ref | None:
+    return Ref(id=device.id, name=device.name) if device else None
+
+
+# IP 配置輸出：附帶所在分區與分區外提示，前端不必自行計算。
+def ip_assignment_out(assignment: IpAssignment) -> IpAssignmentOut:
+    zone = addressing.zone_containing(assignment.network, assignment.ip_int)
+    return IpAssignmentOut(
+        id=assignment.id,
+        interface_id=assignment.interface_id,
+        network_id=assignment.network_id,
+        network_name=assignment.network.name,
+        ip=assignment.ip,
+        kind=assignment.kind,
+        observed_ip=assignment.observed_ip,
+        zone_name=zone.name if zone else None,
+        zone_warning=addressing.zone_warning(assignment, assignment.interface.device),
+        notes=assignment.notes,
+    )
+
+
+# 網卡輸出：私人 MAC 由 MAC 推導，連接到的設備帶名稱。
+def interface_out(interface: Interface, connected_to: Device | None) -> InterfaceOut:
+    return InterfaceOut(
+        id=interface.id,
+        device_id=interface.device_id,
+        label=interface.label,
+        mac=interface.mac,
+        is_private_mac=interface.is_private_mac,
+        connection_type=interface.connection_type,
+        connected_to=_ref(connected_to),
+        port=interface.port,
+        notes=interface.notes,
+        ip_assignments=[ip_assignment_out(a) for a in interface.ip_assignments],
+    )
+
+
+# 設備輸出的共同欄位；find 用來依 id 解析關聯設備（清單用預載的 dict，單筆直接查資料庫）。
+def device_fields(device: Device, find: Callable[[int], Device | None]) -> dict:
+    def lookup(device_id: int | None) -> Device | None:
+        return find(device_id) if device_id else None
+
+    return {
+        "id": device.id,
+        "name": device.name,
+        "type_id": device.type_id,
+        "type_name": device.type.name,
+        "category_id": device.type.category_id,
+        "category_name": device.type.category.name,
+        "is_physical": device.type.is_physical,
+        "installed_in": _ref(lookup(device.installed_in_id)),
+        "power_source": _ref(lookup(device.power_source_id)),
+        "model": device.model,
+        "serial_number": device.serial_number,
+        "location": device.location,
+        "status": device.status,
+        "purchase_date": device.purchase_date,
+        "purchase_date_precision": device.purchase_date_precision,
+        "purchase_source": device.purchase_source,
+        "price": device.price,
+        "warranty_expires_on": device.warranty_expires_on,
+        "confidence": device.confidence,
+        "attributes": device.attributes,
+        "last_seen_at": device.last_seen_at,
+        "notes": device.notes,
+        "created_at": device.created_at,
+        "updated_at": device.updated_at,
+        "interfaces": [interface_out(i, lookup(i.connected_to_id)) for i in device.interfaces],
+        "missing": missing_items(device),
+    }

@@ -1,0 +1,179 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.db import get_db, get_or_404
+from app.errors import AppError, not_found
+from app.models import Device, DeviceType, Interface, IpAssignment, Network, NetworkZone
+from app.schemas import (
+    DeviceChild,
+    DeviceDetailOut,
+    DeviceIn,
+    DeviceOut,
+    DeviceStatus,
+    Ref,
+    device_fields,
+)
+from app.services import devices as device_service
+
+router = APIRouter(prefix="/devices", tags=["devices"])
+DbSession = Annotated[Session, Depends(get_db)]
+
+# 預載設備清單會用到的所有關聯，避免逐筆延遲載入。
+DEVICE_LOAD = (
+    selectinload(Device.type).selectinload(DeviceType.category),
+    selectinload(Device.interfaces)
+    .selectinload(Interface.ip_assignments)
+    .selectinload(IpAssignment.network)
+    .selectinload(Network.zones)
+    .selectinload(NetworkZone.device_types),
+)
+
+
+class PendingDevice(BaseModel):
+    id: int
+    name: str
+    type_name: str
+    confidence: str
+    missing: list[str]
+
+
+# 以 id 載入單一設備（含所有關聯），不存在時 404。
+def _load(db: Session, device_id: int) -> Device:
+    device = db.scalar(select(Device).options(*DEVICE_LOAD).where(Device.id == device_id))
+    if device is None:
+        raise not_found("設備")
+    return device
+
+
+# 單筆設備詳細輸出：額外帶上「安裝於」上層鏈、子設備與接在此 UPS 上的設備。
+def _detail(db: Session, device: Device) -> DeviceDetailOut:
+    chain: list[Ref] = []
+    parent_id = device.installed_in_id
+    seen: set[int] = set()
+    while parent_id and parent_id not in seen:
+        parent = db.get(Device, parent_id)
+        seen.add(parent_id)
+        chain.insert(0, Ref(id=parent.id, name=parent.name))
+        parent_id = parent.installed_in_id
+    children = db.scalars(
+        select(Device).where(Device.installed_in_id == device.id).order_by(Device.name)
+    ).all()
+    powered = db.scalars(
+        select(Device).where(Device.power_source_id == device.id).order_by(Device.name)
+    ).all()
+    return DeviceDetailOut(
+        **device_fields(device, lambda i: db.get(Device, i)),
+        parent_chain=chain,
+        children=[
+            DeviceChild(id=c.id, name=c.name, type_name=c.type.name, attributes=c.attributes)
+            for c in children
+        ],
+        powered_devices=[Ref(id=p.id, name=p.name) for p in powered],
+    )
+
+
+# 新增與修改共用的欄位寫入：驗證類型、屬性、購買日精確度與父子關係後才寫入。
+def _apply(db: Session, device: Device, body: DeviceIn) -> None:
+    device_type = db.get(DeviceType, body.type_id)
+    if device_type is None:
+        raise AppError(422, "invalid_type", "類型不存在", field="type_id")
+    device_service.validate_relations(db, device.id, body.installed_in_id, body.power_source_id)
+    data = body.model_dump()
+    data["attributes"] = device_service.validate_attributes(device_type, body.attributes)
+    data["purchase_date"] = device_service.normalize_purchase_date(
+        body.purchase_date, body.purchase_date_precision
+    )
+    for key, value in data.items():
+        setattr(device, key, value)
+
+
+# 設備清單：關鍵字（含 MAC 片段與 IP）與類別、類型、狀態、位置篩選；已淘汰／已轉出預設不列出。
+@router.get("", response_model=list[DeviceOut])
+def list_devices(
+    db: DbSession,
+    q: str = "",
+    category_id: int | None = None,
+    type_id: int | None = None,
+    status: Annotated[list[DeviceStatus] | None, Query()] = None,
+    location: str | None = None,
+    include_inactive: bool = False,
+) -> list[DeviceOut]:
+    devices = db.scalars(select(Device).options(*DEVICE_LOAD).order_by(Device.name)).all()
+    by_id = {d.id: d for d in devices}
+    result = []
+    for device in devices:
+        if status:
+            if device.status not in status:
+                continue
+        elif not include_inactive and device.status in device_service.INACTIVE_STATUSES:
+            continue
+        if category_id is not None and device.type.category_id != category_id:
+            continue
+        if type_id is not None and device.type_id != type_id:
+            continue
+        if location and device.location != location:
+            continue
+        if not device_service.matches_keyword(device, q):
+            continue
+        result.append(DeviceOut(**device_fields(device, by_id.get)))
+    return result
+
+
+# 位置下拉選單的候選值。
+@router.get("/locations", response_model=list[str])
+def list_locations(db: DbSession) -> list[str]:
+    rows = db.scalars(
+        select(Device.location)
+        .where(Device.location.is_not(None))
+        .distinct()
+        .order_by(Device.location)
+    )
+    return list(rows)
+
+
+# 待補資料清單：首頁區塊與完整清單共用。
+@router.get("/pending", response_model=list[PendingDevice])
+def pending_devices(db: DbSession) -> list[PendingDevice]:
+    devices = db.scalars(select(Device).options(*DEVICE_LOAD).order_by(Device.name)).all()
+    return [
+        PendingDevice(
+            id=d.id, name=d.name, type_name=d.type.name, confidence=d.confidence, missing=missing
+        )
+        for d in devices
+        if (missing := device_service.missing_items(d))
+    ]
+
+
+@router.get("/{device_id}", response_model=DeviceDetailOut)
+def get_device(device_id: int, db: DbSession) -> DeviceDetailOut:
+    return _detail(db, _load(db, device_id))
+
+
+@router.post("", response_model=DeviceDetailOut, status_code=201)
+def create_device(body: DeviceIn, db: DbSession) -> DeviceDetailOut:
+    device = Device()
+    _apply(db, device, body)
+    db.add(device)
+    db.commit()
+    return _detail(db, _load(db, device.id))
+
+
+@router.put("/{device_id}", response_model=DeviceDetailOut)
+def update_device(device_id: int, body: DeviceIn, db: DbSession) -> DeviceDetailOut:
+    device = get_or_404(db, Device, device_id, "設備")
+    _apply(db, device, body)
+    db.commit()
+    db.expire_all()
+    return _detail(db, _load(db, device_id))
+
+
+# 刪除設備：被參照時 409，否則連同網卡與 IP 配置刪除。
+@router.delete("/{device_id}", status_code=204)
+def delete_device(device_id: int, db: DbSession) -> None:
+    device = get_or_404(db, Device, device_id, "設備")
+    device_service.delete_device(db, device)
+    db.commit()

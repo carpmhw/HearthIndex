@@ -1,0 +1,77 @@
+// 列舉值的顯示文字集中在此，所有頁面用同一套用語。
+
+export const STATUS_LABELS: Record<string, string> = {
+  active: '使用中',
+  idle: '閒置',
+  retired: '已淘汰',
+  transferred: '已轉出',
+}
+
+export const CONFIDENCE_LABELS: Record<string, string> = {
+  confirmed: '已確認',
+  estimated: '推估',
+  unknown: '不詳',
+}
+
+export const PRECISION_LABELS: Record<string, string> = {
+  day: '日',
+  month: '月',
+  year: '年',
+  unknown: '不詳',
+}
+
+export const CONNECTION_LABELS: Record<string, string> = {
+  wired: '有線',
+  '2.4g': '2.4G',
+  '5g': '5G',
+  '6g': '6G',
+}
+
+export const IP_KIND_LABELS: Record<string, string> = {
+  dhcp_reservation: 'DHCP 保留',
+  static: '靜態',
+}
+
+export const MISSING_LABELS: Record<string, string> = {
+  confidence: '資料待確認',
+  serial_number: '缺少序號',
+  purchase_date: '缺少購買日',
+}
+
+export const FIELD_TYPE_LABELS: Record<string, string> = {
+  text: '文字',
+  number: '數字',
+  date: '日期',
+  boolean: '是非',
+  select: '單選',
+}
+
+// 把列舉值對照表轉成 Naive UI 選單選項。
+export function toOptions(labels: Record<string, string>): { label: string; value: string }[] {
+  return Object.entries(labels).map(([value, label]) => ({ label, value }))
+}
+
+// 依精確度只顯示到確定的程度，例如精確度為年時顯示「2019 年」而不是 2019-01-01。
+export function formatPurchaseDate(value: string | null | undefined, precision: string): string {
+  if (!value || precision === 'unknown') return '不詳'
+  const [year, month, day] = value.split('-').map(Number)
+  if (precision === 'year') return `${year} 年`
+  if (precision === 'month') return `${year} 年 ${month} 月`
+  return `${year} 年 ${month} 月 ${day} 日`
+}
+
+// 把 Naive UI 日期元件的時間戳轉成 YYYY-MM-DD（以本地時區解讀，避免跨日偏移）。
+export function timestampToIsoDate(ts: number | null): string | null {
+  if (ts === null) return null
+  const d = new Date(ts)
+  const mm = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${mm}-${dd}`
+}
+
+// YYYY-MM-DD 轉成本地時區午夜的時間戳，供日期元件顯示。
+export function isoDateToTimestamp(value: string | null | undefined): number | null {
+  if (!value) return null
+  const [y, m, d] = value.split('-').map(Number)
+  return new Date(y, m - 1, d).getTime()
+}

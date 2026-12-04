@@ -1,0 +1,27 @@
+services:
+  hearthindex:
+    build: .
+    image: hearthindex:latest
+    container_name: hearthindex
+    # 第二期掃描區網需要直接接觸主機網路；第一期先採用以免之後改變部署方式。
+    network_mode: host
+    environment:
+      # 建議改成家中主機的內網 IP（例如 192.168.50.10），避免服務綁到其他網路介面。
+      HEARTHINDEX_HOST: ${HEARTHINDEX_HOST:-0.0.0.0}
+      HEARTHINDEX_PORT: ${HEARTHINDEX_PORT:-8000}
+    volumes:
+      - hearthindex-data:/data
+    restart: unless-stopped
+    healthcheck:
+      # 綁定特定 IP 時 127.0.0.1 連不到，因此依 HEARTHINDEX_HOST 決定檢查位址。
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, urllib.request; h = os.environ['HEARTHINDEX_HOST']; h = '127.0.0.1' if h == '0.0.0.0' else h; urllib.request.urlopen(f'http://{h}:{os.environ[\"HEARTHINDEX_PORT\"]}/api/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  hearthindex-data:

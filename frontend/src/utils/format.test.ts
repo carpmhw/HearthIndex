@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vitest'
+import { formatPurchaseDate, isoDateToTimestamp, timestampToIsoDate } from './format'
+
+describe('formatPurchaseDate', () => {
+  it('只知道年份時只顯示年', () => {
+    expect(formatPurchaseDate('2019-01-01', 'year')).toBe('2019 年')
+  })
+
+  it('精確到月時不顯示日', () => {
+    expect(formatPurchaseDate('2022-08-01', 'month')).toBe('2022 年 8 月')
+  })
+
+  it('精確到日時完整顯示', () => {
+    expect(formatPurchaseDate('2023-03-05', 'day')).toBe('2023 年 3 月 5 日')
+  })
+
+  it('不詳或沒有日期時顯示不詳', () => {
+    expect(formatPurchaseDate(null, 'unknown')).toBe('不詳')
+    expect(formatPurchaseDate('2023-03-05', 'unknown')).toBe('不詳')
+  })
+})
+
+describe('日期與時間戳互轉', () => {
+  it('來回轉換不會跨日', () => {
+    expect(timestampToIsoDate(isoDateToTimestamp('2024-02-29'))).toBe('2024-02-29')
+  })
+
+  it('空值保持空值', () => {
+    expect(isoDateToTimestamp(null)).toBeNull()
+    expect(timestampToIsoDate(null)).toBeNull()
+  })
+})

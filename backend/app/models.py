@@ -1,0 +1,199 @@
+"""所有 ORM 模型集中於此，Alembic autogenerate 與匯出功能都從 Base.metadata 取得資料表。"""
+
+from datetime import UTC, date, datetime
+
+from sqlalchemy import JSON, Column, Date, ForeignKey, String, Table, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base, UTCDateTime
+
+
+# 以 UTC 產生時間戳，資料庫一律存 UTC。
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+# 不屬於業務資料、匯出時必須排除的資料表（認證相關與遷移版本）。
+NON_BUSINESS_TABLES = {"users", "sessions", "alembic_version"}
+
+
+# 管理員帳號；系統同時只允許一筆，由 service 層保證。
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+# 伺服器端 session：只存 token 的雜湊，資料庫外洩也無法直接冒用 cookie。
+class UserSession(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_used_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+# 設備類別（例：網路、主機）；只用來分組類型與篩選。
+class DeviceCategory(Base):
+    __tablename__ = "device_categories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    types: Mapped[list["DeviceType"]] = relationship(
+        back_populates="category", order_by="DeviceType.sort_order, DeviceType.id"
+    )
+
+
+# 設備類型；field_definitions 定義類型專屬欄位，is_physical 決定是否要求序號與購買日等購買資料。
+class DeviceType(Base):
+    __tablename__ = "device_types"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(
+        ForeignKey("device_categories.id", ondelete="RESTRICT")
+    )
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    is_physical: Mapped[bool] = mapped_column(default=True)
+    field_definitions: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+    category: Mapped[DeviceCategory] = relationship(back_populates="types")
+
+
+# 設備：只有名稱與類型必填，其他欄位皆可留空，方便舊設備先登記後補資料。
+# 安裝於／供電來源以 RESTRICT 保護，被參照的設備不能直接刪除。
+class Device(Base):
+    __tablename__ = "devices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    type_id: Mapped[int] = mapped_column(ForeignKey("device_types.id", ondelete="RESTRICT"))
+    installed_in_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="RESTRICT")
+    )
+    power_source_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="RESTRICT")
+    )
+    model: Mapped[str | None] = mapped_column(String(128))
+    serial_number: Mapped[str | None] = mapped_column(String(128))
+    location: Mapped[str | None] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    purchase_date: Mapped[date | None] = mapped_column(Date)
+    purchase_date_precision: Mapped[str] = mapped_column(String(8), default="unknown")
+    purchase_source: Mapped[str | None] = mapped_column(String(128))
+    price: Mapped[float | None]
+    warranty_expires_on: Mapped[date | None] = mapped_column(Date)
+    confidence: Mapped[str] = mapped_column(String(16), default="unknown")
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+    type: Mapped[DeviceType] = relationship()
+    interfaces: Mapped[list["Interface"]] = relationship(
+        back_populates="device",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="Interface.id",
+        foreign_keys="Interface.device_id",
+    )
+
+
+# 網卡：MAC 唯一（允許留空）；「連接到」供第三期接線拓樸使用。是否私人 MAC 由 MAC 推導，不另存。
+class Interface(Base):
+    __tablename__ = "interfaces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    label: Mapped[str | None] = mapped_column(String(64))
+    mac: Mapped[str | None] = mapped_column(String(17), unique=True)
+    connection_type: Mapped[str] = mapped_column(String(8), default="wired")
+    connected_to_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="RESTRICT")
+    )
+    port: Mapped[str | None] = mapped_column(String(64))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    device: Mapped[Device] = relationship(back_populates="interfaces", foreign_keys=[device_id])
+    ip_assignments: Mapped[list["IpAssignment"]] = relationship(
+        back_populates="interface",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="IpAssignment.id",
+    )
+
+    # 第二個十六進位字元為 2、6、A、E 代表本機管理（私人隨機）位址。
+    @property
+    def is_private_mac(self) -> bool:
+        return self.mac is not None and self.mac[1] in "26AE"
+
+
+# 網段（IPv4 CIDR）。
+class Network(Base):
+    __tablename__ = "networks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    cidr: Mapped[str] = mapped_column(String(18), unique=True)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    zones: Mapped[list["NetworkZone"]] = relationship(
+        back_populates="network",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="NetworkZone.start_int",
+    )
+
+
+# 分區與設備類型的多對多；類型被刪除時對應關係一併移除（類型刪除只受設備使用限制）。
+zone_device_types = Table(
+    "network_zone_device_types",
+    Base.metadata,
+    Column("zone_id", ForeignKey("network_zones.id", ondelete="CASCADE"), primary_key=True),
+    Column("device_type_id", ForeignKey("device_types.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+# 網段內的用途分區；起訖 IP 另存整數方便範圍比較。
+class NetworkZone(Base):
+    __tablename__ = "network_zones"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    network_id: Mapped[int] = mapped_column(ForeignKey("networks.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(64))
+    start_int: Mapped[int]
+    end_int: Mapped[int]
+
+    network: Mapped[Network] = relationship(back_populates="zones")
+    device_types: Mapped[list[DeviceType]] = relationship(
+        secondary=zone_device_types, order_by="DeviceType.sort_order, DeviceType.id"
+    )
+
+
+# IP 配置：同網段 IP 唯一、同網卡同網段一筆；observed_ip 由第二期掃描更新。
+class IpAssignment(Base):
+    __tablename__ = "ip_assignments"
+    __table_args__ = (
+        UniqueConstraint("network_id", "ip_int"),
+        UniqueConstraint("interface_id", "network_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    interface_id: Mapped[int] = mapped_column(ForeignKey("interfaces.id", ondelete="CASCADE"))
+    network_id: Mapped[int] = mapped_column(ForeignKey("networks.id", ondelete="RESTRICT"))
+    ip: Mapped[str] = mapped_column(String(15))
+    ip_int: Mapped[int]
+    kind: Mapped[str] = mapped_column(String(16), default="dhcp_reservation")
+    observed_ip: Mapped[str | None] = mapped_column(String(15))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    interface: Mapped[Interface] = relationship(back_populates="ip_assignments")
+    network: Mapped[Network] = relationship()
