@@ -1,13 +1,22 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db, get_or_404
 from app.errors import AppError, not_found
-from app.models import Device, DeviceType, Interface, IpAssignment, Network, NetworkZone, Renewal
+from app.models import (
+    Attachment,
+    Device,
+    DeviceType,
+    Interface,
+    IpAssignment,
+    Network,
+    NetworkZone,
+    Renewal,
+)
 from app.schemas import (
     DeviceChild,
     DeviceDetailOut,
@@ -18,6 +27,7 @@ from app.schemas import (
     RenewalRef,
     device_fields,
 )
+from app.services import attachments as attachment_service
 from app.services import devices as device_service
 from app.services import scanning
 
@@ -44,7 +54,7 @@ class PendingDevice(BaseModel):
 
 
 # 以 id 載入單一設備（含所有關聯），不存在時 404。
-def _load(db: Session, device_id: int) -> Device:
+def load_device(db: Session, device_id: int) -> Device:
     device = db.scalar(select(Device).options(*DEVICE_LOAD).where(Device.id == device_id))
     if device is None:
         raise not_found("設備")
@@ -52,7 +62,7 @@ def _load(db: Session, device_id: int) -> Device:
 
 
 # 單筆設備詳細輸出：額外帶上「安裝於」上層鏈、子設備與接在此 UPS 上的設備。
-def _detail(db: Session, device: Device) -> DeviceDetailOut:
+def device_detail(db: Session, device: Device) -> DeviceDetailOut:
     chain: list[Ref] = []
     parent_id = device.installed_in_id
     seen: set[int] = set()
@@ -159,7 +169,7 @@ def pending_devices(db: DbSession) -> list[PendingDevice]:
 
 @router.get("/{device_id}", response_model=DeviceDetailOut)
 def get_device(device_id: int, db: DbSession) -> DeviceDetailOut:
-    return _detail(db, _load(db, device_id))
+    return device_detail(db, load_device(db, device_id))
 
 
 @router.post("", response_model=DeviceDetailOut, status_code=201)
@@ -168,7 +178,7 @@ def create_device(body: DeviceIn, db: DbSession) -> DeviceDetailOut:
     apply_device_input(db, device, body)
     db.add(device)
     db.commit()
-    return _detail(db, _load(db, device.id))
+    return device_detail(db, load_device(db, device.id))
 
 
 @router.put("/{device_id}", response_model=DeviceDetailOut)
@@ -177,12 +187,17 @@ def update_device(device_id: int, body: DeviceIn, db: DbSession) -> DeviceDetail
     apply_device_input(db, device, body)
     db.commit()
     db.expire_all()
-    return _detail(db, _load(db, device_id))
+    return device_detail(db, load_device(db, device_id))
 
 
-# 刪除設備：被參照時 409，否則連同網卡與 IP 配置刪除。
+# 刪除設備：被參照時 409，否則連同網卡、IP 配置與附件刪除。
+# 附件紀錄由資料庫串聯刪除，實體檔案在交易提交後才刪；刪檔失敗留下的孤兒檔由啟動時清理。
 @router.delete("/{device_id}", status_code=204)
-def delete_device(device_id: int, db: DbSession) -> None:
+def delete_device(device_id: int, request: Request, db: DbSession) -> None:
     device = get_or_404(db, Device, device_id, "設備")
+    stored = list(
+        db.scalars(select(Attachment.stored_name).where(Attachment.device_id == device_id))
+    )
     device_service.delete_device(db, device)
     db.commit()
+    attachment_service.remove_files(request.app.state.settings.attachments_dir, stored)

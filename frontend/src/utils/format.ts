@@ -113,3 +113,35 @@ export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—'
   return new Date(value).toLocaleString('zh-TW', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 }
+
+export const DEPLOY_LABELS: Record<string, string> = { docker: 'Docker', system: '系統服務' }
+
+export const EXPOSURE_LABELS: Record<string, string> = {
+  none: '不對外',
+  tunnel: 'Cloudflare Tunnel',
+  direct_port: '直接開 Port',
+}
+
+export const SSL_LABELS: Record<string, string> = {
+  none: '無',
+  letsencrypt: "Let's Encrypt",
+  cloudflare_origin: 'Cloudflare Origin',
+  self_signed: '自簽',
+  other: '其他',
+}
+
+export const TUNNEL_CONFIG_LABELS: Record<string, string> = { dashboard: '後台', config_yml: 'config.yml' }
+
+export const ADDRESS_STATUS_LABELS: Record<string, string> = {
+  anomaly: '異常',
+  assigned: '已配置',
+  unregistered: '未登記佔用',
+  free: '可用',
+}
+
+// 檔案大小的白話顯示。
+export function formatBytes(size: number): string {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
+}

@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     # 通知內的系統連結前綴，例如 http://192.168.50.10:8470
     base_url: str = ""
 
+    # 附件檔案放在資料檔同一目錄下，備份資料 volume 即同時備份附件。
+    @property
+    def attachments_dir(self) -> Path:
+        return self.database_path.parent / "attachments"
+
     # 僅供端對端測試：以 JSON 檔取代真實掃描結果、以檔案取代 Telegram，正式部署不應設定。
     scanner_fixture: Path | None = None
     notify_fixture: Path | None = None

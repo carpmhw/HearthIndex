@@ -5,17 +5,42 @@ import { useRoute, useRouter } from 'vue-router'
 import { useIsMobile } from '../composables/useIsMobile'
 import { logout, session } from '../session'
 
-const NAV = [
-  { to: '/', label: '首頁', exact: true },
-  { to: '/devices', label: '設備' },
-  { to: '/discovered', label: '待確認設備' },
-  { to: '/renewals', label: '到期項目' },
-  { to: '/networks', label: '網段與 IP' },
-  { to: '/scan', label: '掃描' },
-  { to: '/notifications', label: '通知' },
-  { to: '/device-types', label: '設備類型' },
-  { to: '/import', label: '匯入 Excel' },
-  { to: '/export', label: '匯出備份' },
+// 導覽依用途分組；項目變多後分組比一長串連結容易找。
+const NAV_GROUPS = [
+  { title: '總覽', items: [{ to: '/', label: '首頁', exact: true }, { to: '/graphs', label: '關聯圖' }] },
+  {
+    title: '設備',
+    items: [
+      { to: '/devices', label: '設備' },
+      { to: '/discovered', label: '待確認設備' },
+      { to: '/renewals', label: '到期項目' },
+    ],
+  },
+  {
+    title: '網路',
+    items: [
+      { to: '/networks', label: '網段與分區' },
+      { to: '/ip-overview', label: 'IP 總覽' },
+      { to: '/scan', label: '掃描' },
+    ],
+  },
+  {
+    title: '服務',
+    items: [
+      { to: '/services', label: '服務' },
+      { to: '/nginx-sites', label: 'Nginx 站台' },
+      { to: '/tunnels', label: 'Cloudflare Tunnel' },
+    ],
+  },
+  {
+    title: '系統',
+    items: [
+      { to: '/notifications', label: '通知' },
+      { to: '/device-types', label: '設備類型' },
+      { to: '/import', label: '匯入 Excel' },
+      { to: '/export', label: '匯出備份' },
+    ],
+  },
 ]
 
 const route = useRoute()
@@ -30,7 +55,7 @@ watch(() => route.fullPath, () => {
 })
 
 // 判斷導覽項目是否為目前頁面；首頁需完全相符，其他以前綴判斷（設備詳細頁也算在「設備」）。
-function isActive(item: (typeof NAV)[number]): boolean {
+function isActive(item: { to: string; exact?: boolean }): boolean {
   return item.exact ? route.path === item.to : route.path.startsWith(item.to)
 }
 
@@ -58,9 +83,12 @@ async function onLogout() {
     <aside v-else class="sidebar">
       <RouterLink to="/" class="wordmark">HearthIndex</RouterLink>
       <nav class="nav" aria-label="主選單">
-        <RouterLink v-for="item in NAV" :key="item.to" :to="item.to" class="nav-link" :class="{ active: isActive(item) }">
-          {{ item.label }}
-        </RouterLink>
+        <div v-for="group in NAV_GROUPS" :key="group.title" class="nav-group">
+          <div class="nav-title">{{ group.title }}</div>
+          <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link" :class="{ active: isActive(item) }">
+            {{ item.label }}
+          </RouterLink>
+        </div>
       </nav>
       <div class="account">
         <span class="muted">{{ session.username }}</span>
@@ -71,9 +99,12 @@ async function onLogout() {
     <NDrawer v-model:show="drawerOpen" placement="left" :width="260">
       <NDrawerContent title="HearthIndex" closable>
         <nav class="nav drawer-nav" aria-label="主選單">
-          <RouterLink v-for="item in NAV" :key="item.to" :to="item.to" class="nav-link" :class="{ active: isActive(item) }">
-            {{ item.label }}
-          </RouterLink>
+          <div v-for="group in NAV_GROUPS" :key="group.title" class="nav-group">
+            <div class="nav-title">{{ group.title }}</div>
+            <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link" :class="{ active: isActive(item) }">
+              {{ item.label }}
+            </RouterLink>
+          </div>
         </nav>
         <template #footer>
           <div class="account drawer-account">
@@ -103,8 +134,9 @@ async function onLogout() {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
   padding: 20px 14px;
+  overflow-y: auto;
   background: var(--brand);
   color: #e8eef6;
 }
@@ -127,9 +159,23 @@ async function onLogout() {
   gap: 2px;
 }
 
+.nav-group + .nav-group {
+  margin-top: 10px;
+}
+
+.nav-title {
+  padding: 0 10px 2px;
+  font-size: 0.78rem;
+  color: #93a6bf;
+}
+
+.drawer-nav .nav-title {
+  color: var(--ink-soft);
+}
+
 .nav-link {
   display: block;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border-radius: 6px;
   color: inherit;
 }

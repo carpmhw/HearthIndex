@@ -39,7 +39,14 @@ HEARTHINDEX_TELEGRAM_CHAT_ID=123456789
 ```
 
 - 容器使用 `network_mode: host`，因此埠號直接開在主機上。
-- 所有資料存在 `hearthindex-data` volume 中的單一 SQLite 檔；備份這個 volume 或使用「匯出備份」即可。
+- 所有資料存在 `hearthindex-data` volume（容器內 `/data`）：SQLite 資料檔 `/data/hearthindex.db` 與附件目錄 `/data/attachments/`。
+
+### 備份
+
+備份時請備份整個 `hearthindex-data` volume，資料檔與附件才會一致。也可以從「匯出備份」頁下載：
+
+- **JSON** 或 **CSV（zip）**：所有資料表，包含附件清單（檔名、大小、說明），但不含檔案本身。
+- **全部附件（zip）**：所有附件檔案，依設備分資料夾，同一資料夾內檔名重複時自動加上序號。
 - 管理介面不可透過 Cloudflare Tunnel 或 Nginx 對外公開。
 
 ## 發現新設備與到期提醒
@@ -59,6 +66,24 @@ HEARTHINDEX_TELEGRAM_CHAT_ID=123456789
 - 每天在設定時間（預設 09:00）檢查設備保固、UPS 電池更換（電池上次更換日 + 壽命年數）與「到期項目」（網域、VPS、憑證、訂閱），依提前天數發送 Telegram 通知；每個門檻只發一次，標記「已處理」後不再提醒。
 - 主機在檢查時間關機時，開機後會補做當天的檢查。
 - 靜音時段內的通知會延後到時段結束後送出；發送失敗會以 1、2、4、8、16 分鐘間隔重試。
+
+## 服務、Nginx 與 Cloudflare Tunnel 紀錄
+
+服務、Nginx 站台與 Tunnel 都是手動紀錄，系統不會連到 Cloudflare 或主機讀取設定。登記後可以從公開網址一路追到實際的主機：公開網址 → Tunnel → Nginx 站台 → 服務 → VM → 實體主機，「關聯圖」頁也會自動畫出這些關係。
+
+### 不保存機密
+
+Tunnel 與 Nginx 的設定內容可以貼上存檔（每次修改保留一個版本），但系統**不保存任何機密**。存檔前會檢查內容，遇到以下情況會拒絕並指出行號：
+
+- 私鑰區塊（`-----BEGIN ... PRIVATE KEY-----`）
+- Tunnel 憑證 JSON 中的 `TunnelSecret`
+- `cloudflared ... --token <token>` 或 `TUNNEL_TOKEN=<token>`
+- 以 `eyJ` 開頭的長 token 字串
+- 明文的 `Authorization "Basic ..."` 標頭
+
+只引用憑證檔路徑是允許的，例如 config.yml 中的 `credentials-file: /etc/cloudflared/<id>.json`。
+
+Tunnel 的 Token、credentials JSON 請放在密碼管理器，並在 Tunnel 的「憑證存放位置」欄位記錄存放在哪個項目（例如「1Password / cloudflared home」）。這項檢查只是避免手滑貼上，貼上前仍請自行確認內容不含機密。
 
 ## 首次設定
 

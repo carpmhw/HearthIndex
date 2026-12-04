@@ -13,6 +13,10 @@
         <h2 class="section-title">CSV（zip）</h2>
         <p class="muted">每個資料表一個 CSV，可用 Excel 直接開啟。</p>
       </a>
+      <a class="panel option" href="/api/export/attachments" download data-testid="export-attachments">
+        <h2 class="section-title">全部附件（zip）</h2>
+        <p class="muted">發票、保卡照片等附件，依設備分資料夾。JSON／CSV 只含附件清單，不含檔案本身。</p>
+      </a>
     </div>
   </div>
 </template>

@@ -1,0 +1,154 @@
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.db import get_db, get_or_404
+from app.errors import AppError
+from app.models import Device, NginxSite, Service, TunnelHostname
+from app.schemas import OptionalLongText, OptionalText, Ref
+from app.services import snapshots
+from app.services.secrets_guard import ensure_no_secret
+
+router = APIRouter(prefix="/nginx-sites", tags=["nginx"])
+DbSession = Annotated[Session, Depends(get_db)]
+
+OWNER = "nginx_site"
+SslSource = Literal["none", "letsencrypt", "cloudflare_origin", "self_signed", "other"]
+
+
+class NginxSiteIn(BaseModel):
+    host_device_id: int
+    server_name: str = Field(min_length=1, max_length=255)
+    upstream_service_id: int | None = None
+    listen_port: int = Field(default=80, ge=1, le=65535)
+    ssl_source: SslSource = "none"
+    config_path: OptionalText = None
+    notes: OptionalLongText = None
+
+
+class NginxSiteOut(BaseModel):
+    id: int
+    host: Ref
+    server_name: str
+    upstream: Ref | None
+    listen_port: int
+    ssl_source: SslSource
+    config_path: str | None
+    notes: str | None
+    modified_at: datetime | None
+
+
+class SnapshotIn(BaseModel):
+    content: str = Field(min_length=1, max_length=200_000)
+
+
+class SnapshotOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    content: str
+    created_at: datetime
+
+
+# 站台輸出；修改時間取最新一版設定快照的時間。
+def site_out(db: Session, site: NginxSite) -> NginxSiteOut:
+    current = snapshots.latest(db, OWNER, site.id)
+    return NginxSiteOut(
+        id=site.id,
+        host=Ref(id=site.host.id, name=site.host.name),
+        server_name=site.server_name,
+        upstream=Ref(id=site.upstream.id, name=site.upstream.name) if site.upstream else None,
+        listen_port=site.listen_port,
+        ssl_source=site.ssl_source,
+        config_path=site.config_path,
+        notes=site.notes,
+        modified_at=current.created_at if current else None,
+    )
+
+
+# 寫入欄位：主機與 upstream 服務須存在，備註也做機密偵測；同主機 server_name + Port 重複時 409。
+def _apply_and_commit(db: Session, site: NginxSite, body: NginxSiteIn) -> None:
+    if db.get(Device, body.host_device_id) is None:
+        raise AppError(422, "invalid_reference", "執行主機不存在", field="host_device_id")
+    if body.upstream_service_id is not None and db.get(Service, body.upstream_service_id) is None:
+        raise AppError(422, "invalid_reference", "upstream 服務不存在", field="upstream_service_id")
+    ensure_no_secret(body.notes, "notes")
+    for key, value in body.model_dump().items():
+        setattr(site, key, value)
+    db.add(site)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise AppError(
+            409,
+            "duplicate_site",
+            "同一主機上已有相同 server_name 與 Port 的站台",
+            field="server_name",
+        ) from None
+
+
+@router.get("", response_model=list[NginxSiteOut])
+def list_sites(db: DbSession) -> list[NginxSiteOut]:
+    sites = db.scalars(select(NginxSite).order_by(NginxSite.server_name, NginxSite.listen_port))
+    return [site_out(db, s) for s in sites]
+
+
+@router.get("/{site_id}", response_model=NginxSiteOut)
+def get_site(site_id: int, db: DbSession) -> NginxSiteOut:
+    return site_out(db, get_or_404(db, NginxSite, site_id, "Nginx 站台"))
+
+
+@router.post("", response_model=NginxSiteOut, status_code=201)
+def create_site(body: NginxSiteIn, db: DbSession) -> NginxSiteOut:
+    site = NginxSite()
+    _apply_and_commit(db, site, body)
+    return site_out(db, site)
+
+
+@router.put("/{site_id}", response_model=NginxSiteOut)
+def update_site(site_id: int, body: NginxSiteIn, db: DbSession) -> NginxSiteOut:
+    site = get_or_404(db, NginxSite, site_id, "Nginx 站台")
+    _apply_and_commit(db, site, body)
+    db.refresh(site)
+    return site_out(db, site)
+
+
+# 刪除站台連同其快照；仍被 Tunnel 公開網址設為「經由」時拒絕。
+@router.delete("/{site_id}", status_code=204)
+def delete_site(site_id: int, db: DbSession) -> None:
+    site = get_or_404(db, NginxSite, site_id, "Nginx 站台")
+    via = db.scalars(select(TunnelHostname).where(TunnelHostname.nginx_site_id == site_id)).all()
+    if via:
+        names = "、".join(h.hostname for h in via)
+        raise AppError(
+            409,
+            "site_referenced",
+            f"仍被公開網址經由：{names}",
+            conflicts=[{"kind": "公開網址", "id": h.id, "name": h.hostname} for h in via],
+        )
+    snapshots.delete_all(db, OWNER, site_id)
+    db.delete(site)
+    db.commit()
+
+
+@router.get("/{site_id}/snapshots", response_model=list[SnapshotOut])
+def site_snapshots(site_id: int, db: DbSession) -> list[SnapshotOut]:
+    get_or_404(db, NginxSite, site_id, "Nginx 站台")
+    return [SnapshotOut.model_validate(s) for s in snapshots.history(db, OWNER, site_id)]
+
+
+# 存設定快照：內容未變時不新增；含機密時 422 並指出行號。
+@router.post("/{site_id}/snapshots", response_model=SnapshotOut)
+def save_snapshot(site_id: int, body: SnapshotIn, request: Request, db: DbSession) -> SnapshotOut:
+    get_or_404(db, NginxSite, site_id, "Nginx 站台")
+    snapshot = snapshots.save(
+        db, OWNER, site_id, body.content, request.app.state.runtime.clock.now()
+    )
+    db.commit()
+    return SnapshotOut.model_validate(snapshot)

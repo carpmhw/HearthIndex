@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
-from app.models import Device, DeviceType, Interface, Renewal
+from app.models import Device, DeviceType, Interface, NginxSite, Renewal, Service, Tunnel
 
 INACTIVE_STATUSES = {"retired", "transferred"}
 
@@ -137,6 +137,24 @@ def _connected_interfaces(db: Session, device_id: int) -> list[dict]:
 def _renewals(db: Session, device_id: int) -> list[dict]:
     rows = db.scalars(select(Renewal).where(Renewal.device_id == device_id))
     return [{"kind": "到期項目", "id": r.id, "name": r.name} for r in rows]
+
+
+# 第三期：作為服務、Nginx 站台或 cloudflared 的執行主機。
+@device_reference
+def _hosted_records(db: Session, device_id: int) -> list[dict]:
+    refs = [
+        {"kind": "服務執行主機", "id": s.id, "name": s.name}
+        for s in db.scalars(select(Service).where(Service.host_device_id == device_id))
+    ]
+    refs += [
+        {"kind": "Nginx 站台主機", "id": n.id, "name": n.server_name}
+        for n in db.scalars(select(NginxSite).where(NginxSite.host_device_id == device_id))
+    ]
+    refs += [
+        {"kind": "Tunnel 執行主機", "id": t.id, "name": t.name}
+        for t in db.scalars(select(Tunnel).where(Tunnel.host_device_id == device_id))
+    ]
+    return refs
 
 
 # 刪除設備：仍被參照時 409 並列出參照者；否則連同網卡與 IP 配置一併刪除。

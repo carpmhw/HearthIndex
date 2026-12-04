@@ -18,6 +18,6 @@ test('手機寬度下無水平溢出，可由首頁進入待補資料', async ({
   await expect(page.getByTestId('pending-list')).toBeVisible()
 
   await page.getByRole('button', { name: '開啟選單' }).click()
-  await page.getByRole('dialog').getByRole('link', { name: '網段與 IP' }).click()
+  await page.getByRole('dialog').getByRole('link', { name: '網段與分區' }).click()
   await expect(page).toHaveURL('/networks')
 })

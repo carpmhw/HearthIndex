@@ -35,3 +35,16 @@ export function taipeiDate(offsetDays: number): string {
   const d = new Date(Date.now() + offsetDays * 86400000)
   return d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })
 }
+
+// 以目前登入的 session 直接呼叫 API 建立測試前置資料，避免每個情境都重走 UI。
+export async function apiPost<T = { id: number }>(page: Page, path: string, body: unknown): Promise<T> {
+  const response = await page.request.post(path, { data: body })
+  expect(response.ok(), `${path} ${await response.text()}`).toBeTruthy()
+  return (await response.json()) as T
+}
+
+// 依名稱取得設備類型 id。
+export async function typeId(page: Page, name: string): Promise<number> {
+  const types = (await (await page.request.get('/api/device-types')).json()) as { id: number; name: string }[]
+  return types.find((t) => t.name === name)!.id
+}

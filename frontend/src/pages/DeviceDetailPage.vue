@@ -1,20 +1,23 @@
 <script setup lang="ts">
-import { NButton, NSkeleton, NTag, useDialog, useMessage } from 'naive-ui'
+import { NButton, NInput, NSkeleton, NTag, useDialog, useMessage } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, api, unwrap, type Schemas } from '../api/client'
+import { ApiError, api, toApiError, unwrap, type Schemas } from '../api/client'
 import AddressTape from '../components/AddressTape.vue'
 import InterfaceDialog from '../components/InterfaceDialog.vue'
 import IpAssignmentDialog from '../components/IpAssignmentDialog.vue'
 import PresenceBadge from '../components/PresenceBadge.vue'
 import { useCatalog } from '../composables/useCatalog'
+import { useIsMobile } from '../composables/useIsMobile'
 import {
   CONFIDENCE_LABELS,
   CONNECTION_LABELS,
   IP_KIND_LABELS,
   MISSING_LABELS,
+  EXPOSURE_LABELS,
   RENEWAL_KIND_LABELS,
   STATUS_LABELS,
+  formatBytes,
   formatDateTime,
   formatPurchaseDate,
 } from '../utils/format'
@@ -27,15 +30,73 @@ const router = useRouter()
 const message = useMessage()
 const dialog = useDialog()
 const catalog = useCatalog()
+const isMobile = useIsMobile()
 
-const device = ref<Schemas['DeviceDetailOut'] | null>(null)
+const device = ref<Schemas['DeviceOverviewOut'] | null>(null)
 const devices = ref<Schemas['DeviceOut'][]>([])
 const interfaceDialog = ref({ show: false, target: null as InterfaceOut | null })
 const ipDialog = ref({ show: false, interfaceId: 0, target: null as Assignment | null })
 
-// 重新載入設備（網卡或 IP 變更後呼叫）。
+// 重新載入設備總覽（網卡、IP 或附件變更後呼叫）；一次取得所有區塊。
 async function load() {
-  device.value = await unwrap(api.GET('/api/devices/{device_id}', { params: { path: { device_id: props.id } } }))
+  device.value = await unwrap(api.GET('/api/devices/{device_id}/overview', { params: { path: { device_id: props.id } } }))
+}
+
+// 區塊預設展開規則：沒有資料的收合；窄螢幕只展開網路與服務，其餘收合以縮短頁面。
+function openByDefault(section: string, count: number): boolean {
+  if (count === 0) return false
+  return !isMobile.value || section === 'network' || section === 'services'
+}
+
+// 子設備依類型分組，並顯示該類型前兩個有填的專屬欄位（例如硬碟容量與 SMART 狀態）。
+const childGroups = computed(() => {
+  const groups = new Map<string, { id: number; name: string; summary: string }[]>()
+  for (const child of device.value?.children ?? []) {
+    const defs = catalog.types.value.find((t) => t.name === child.type_name)?.field_definitions ?? []
+    const summary = defs
+      .filter((d) => child.attributes[d.key] !== undefined && child.attributes[d.key] !== null)
+      .slice(0, 2)
+      .map((d) => `${d.label} ${formatAttribute(child.attributes[d.key])}`)
+      .join('，')
+    const list = groups.get(child.type_name) ?? []
+    list.push({ id: child.id, name: child.name, summary })
+    groups.set(child.type_name, list)
+  }
+  return [...groups.entries()]
+})
+
+const uploading = ref(false)
+const uploadNote = ref('')
+
+// 上傳附件（可多選）；openapi-fetch 不處理 multipart，這裡直接用 fetch。逐檔上傳，失敗的檔案顯示原因。
+async function upload(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  uploading.value = true
+  for (const file of files) {
+    const data = new FormData()
+    data.append('file', file)
+    if (uploadNote.value.trim()) data.append('description', uploadNote.value.trim())
+    const response = await fetch(`/api/devices/${props.id}/attachments`, { method: 'POST', body: data, credentials: 'same-origin' })
+    if (!response.ok) message.error(`${file.name}：${toApiError(response.status, await response.json()).message}`)
+  }
+  uploading.value = false
+  uploadNote.value = ''
+  input.value = ''
+  await load()
+}
+
+function deleteAttachment(target: Schemas['AttachmentOut']) {
+  dialog.warning({
+    title: '刪除附件',
+    content: `確定刪除「${target.original_name}」？`,
+    positiveText: '刪除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await unwrap(api.DELETE('/api/attachments/{attachment_id}', { params: { path: { attachment_id: target.id } } }))
+      await load()
+    },
+  })
 }
 
 onMounted(async () => {
@@ -70,7 +131,7 @@ function formatAttribute(value: unknown): string {
 function confirmDelete() {
   dialog.warning({
     title: '刪除設備',
-    content: `確定刪除「${device.value?.name}」？其網卡與 IP 配置會一併刪除。`,
+    content: `確定刪除「${device.value?.name}」？其網卡、IP 配置與附件會一併刪除。`,
     positiveText: '刪除',
     negativeText: '取消',
     onPositiveClick: async () => {
@@ -144,11 +205,12 @@ function deleteAssignment(target: Assignment) {
       待補資料：{{ device.missing.map((m) => MISSING_LABELS[m]).join('、') }}
     </div>
 
-    <section class="panel" aria-labelledby="net-title">
-      <div class="section-head">
-        <h2 id="net-title" class="section-title">網卡與 IP</h2>
-        <NButton size="small" @click="interfaceDialog = { show: true, target: null }">新增網卡</NButton>
-      </div>
+    <details class="panel block" :open="openByDefault('network', device.interfaces.length)" data-testid="section-network">
+      <summary>
+        <h2 class="section-title">網卡與 IP</h2><span class="count">{{ device.interfaces.length || '無' }}</span>
+        <!-- 按鈕放在 summary 內，區塊收合時也能新增；prevent 避免點擊同時切換收合 -->
+        <NButton size="small" class="summary-action" @click.prevent="interfaceDialog = { show: true, target: null }">新增網卡</NButton>
+      </summary>
       <p v-if="device.interfaces.length === 0" class="muted">尚未登記網卡。硬碟、UPS 等沒有網路的設備可以不填。</p>
       <ul class="nics">
         <li v-for="nic in device.interfaces" :key="nic.id" class="nic" data-testid="interface">
@@ -181,10 +243,29 @@ function deleteAssignment(target: Assignment) {
           <NButton size="tiny" dashed @click="ipDialog = { show: true, interfaceId: nic.id, target: null }">新增 IP</NButton>
         </li>
       </ul>
-    </section>
+    </details>
 
-    <section class="panel" aria-labelledby="info-title">
-      <h2 id="info-title" class="section-title">基本資料</h2>
+    <details class="panel block" :open="openByDefault('services', device.services.length)" data-testid="section-services">
+      <summary><h2 class="section-title">服務與對外路徑</h2><span class="count">{{ device.services.length || '無' }}</span></summary>
+      <ul class="plain services">
+        <li v-for="s in device.services" :key="s.id" class="service">
+          <div>
+            <RouterLink :to="`/services/${s.id}`" class="strong">{{ s.name }}</RouterLink>
+            <span v-if="s.on_child" class="muted">（於 <RouterLink :to="`/devices/${s.host.id}`">{{ s.host.name }}</RouterLink>）</span>
+            <span v-if="s.port" class="muted">:{{ s.port }}</span>
+            <NTag size="small" :bordered="false">{{ EXPOSURE_LABELS[s.exposure] }}</NTag>
+          </div>
+          <div v-for="u in s.public_urls" :key="u.hostname_id" class="muted small">
+            <a :href="`https://${u.hostname}`" target="_blank" rel="noopener">{{ u.hostname }}</a>（Tunnel <RouterLink :to="`/tunnels/${u.tunnel_id}`">{{ u.tunnel_name }}</RouterLink>）
+          </div>
+          <div v-if="s.direct_public_url" class="muted small">{{ s.direct_public_url }}（直接開 Port）</div>
+          <div v-for="p in s.reverse_proxies" :key="p.id" class="muted small">反向代理 <RouterLink :to="`/nginx-sites/${p.id}`">{{ p.server_name }}:{{ p.listen_port }}</RouterLink></div>
+        </li>
+      </ul>
+    </details>
+
+    <details class="panel block" :open="!isMobile" data-testid="section-info">
+      <summary><h2 class="section-title">基本資料</h2></summary>
       <dl class="facts">
         <div><dt>型號</dt><dd>{{ device.model ?? '—' }}</dd></div>
         <div><dt>序號</dt><dd>{{ device.serial_number ?? '—' }}</dd></div>
@@ -204,36 +285,73 @@ function deleteAssignment(target: Assignment) {
         </dl>
       </template>
       <p v-if="device.notes" class="notes">{{ device.notes }}</p>
-    </section>
+    </details>
 
-    <section v-if="device.children.length" class="panel" aria-labelledby="children-title">
-      <h2 id="children-title" class="section-title">安裝於此的設備</h2>
-      <ul class="plain" data-testid="children">
-        <li v-for="c in device.children" :key="c.id">
-          <RouterLink :to="`/devices/${c.id}`">{{ c.name }}</RouterLink>
-          <span class="muted">{{ c.type_name }}</span>
-        </li>
+    <details class="panel block" :open="openByDefault('children', device.children.length)" data-testid="section-children">
+      <summary><h2 class="section-title">安裝於此的設備</h2><span class="count">{{ device.children.length || '無' }}</span></summary>
+      <div v-for="[typeName, items] in childGroups" :key="typeName" class="child-group">
+        <h3 class="sub-title">{{ typeName }}</h3>
+        <ul class="plain" data-testid="children">
+          <li v-for="c in items" :key="c.id">
+            <RouterLink :to="`/devices/${c.id}`">{{ c.name }}</RouterLink>
+            <span class="muted">{{ c.summary }}</span>
+          </li>
+        </ul>
+      </div>
+    </details>
+
+    <details class="panel block" :open="openByDefault('power', device.powered_devices.length + (device.power_source ? 1 : 0))" data-testid="section-power">
+      <summary><h2 class="section-title">供電</h2><span class="count">{{ device.powered_devices.length || device.power_source ? '' : '無' }}</span></summary>
+      <p v-if="device.power_source">接在 <RouterLink :to="`/devices/${device.power_source.id}`">{{ device.power_source.name }}</RouterLink></p>
+      <template v-if="device.powered_devices.length">
+        <h3 class="sub-title">接在這台的設備</h3>
+        <ul class="plain" data-testid="powered">
+          <li v-for="p in device.powered_devices" :key="p.id"><RouterLink :to="`/devices/${p.id}`">{{ p.name }}</RouterLink></li>
+        </ul>
+      </template>
+    </details>
+
+    <details class="panel block" :open="openByDefault('hosted', device.tunnels.length + device.nginx_sites.length)" data-testid="section-hosted">
+      <summary><h2 class="section-title">Tunnel 與 Nginx</h2><span class="count">{{ device.tunnels.length + device.nginx_sites.length || '無' }}</span></summary>
+      <ul class="plain">
+        <li v-for="t in device.tunnels" :key="`t${t.id}`">cloudflared <RouterLink :to="`/tunnels/${t.id}`">{{ t.name }}</RouterLink><span class="muted">{{ t.hostname_count }} 個公開網址</span></li>
+        <li v-for="n in device.nginx_sites" :key="`n${n.id}`">Nginx <RouterLink :to="`/nginx-sites/${n.id}`">{{ n.name }}:{{ n.listen_port }}</RouterLink></li>
       </ul>
-    </section>
+    </details>
 
-    <section v-if="device.renewals.length" class="panel" aria-labelledby="renewals-title">
-      <h2 id="renewals-title" class="section-title">到期項目</h2>
+    <details class="panel block" :open="openByDefault('renewals', device.renewals.length)" data-testid="section-renewals">
+      <summary><h2 class="section-title">到期項目</h2><span class="count">{{ device.renewals.length || '無' }}</span></summary>
       <ul class="plain">
         <li v-for="r in device.renewals" :key="r.id">
           <RouterLink to="/renewals">{{ r.name }}</RouterLink>
           <span class="muted">{{ RENEWAL_KIND_LABELS[r.kind] }}，{{ r.due_date }} 到期</span>
         </li>
       </ul>
-    </section>
+    </details>
 
-    <section v-if="device.powered_devices.length" class="panel" aria-labelledby="power-title">
-      <h2 id="power-title" class="section-title">接在這台的設備</h2>
-      <ul class="plain">
-        <li v-for="p in device.powered_devices" :key="p.id">
-          <RouterLink :to="`/devices/${p.id}`">{{ p.name }}</RouterLink>
+    <details class="panel block" :open="openByDefault('attachments', device.attachments.length)" data-testid="section-attachments">
+      <summary><h2 class="section-title">附件</h2><span class="count">{{ device.attachments.length || '無' }}</span></summary>
+      <ul class="attachments" data-testid="attachments">
+        <li v-for="a in device.attachments" :key="a.id">
+          <a v-if="a.previewable && a.content_type.startsWith('image/')" :href="`/api/attachments/${a.id}`" target="_blank" rel="noopener" class="thumb">
+            <img :src="`/api/attachments/${a.id}`" :alt="a.original_name" loading="lazy" />
+          </a>
+          <div class="file">
+            <a :href="a.previewable ? `/api/attachments/${a.id}` : `/api/attachments/${a.id}?download=1`" target="_blank" rel="noopener">{{ a.original_name }}</a>
+            <span class="muted small">{{ a.description ? `${a.description}，` : '' }}{{ formatBytes(a.size) }}，{{ formatDateTime(a.uploaded_at) }}</span>
+          </div>
+          <NButton size="tiny" quaternary type="error" @click="deleteAttachment(a)">刪除</NButton>
         </li>
       </ul>
-    </section>
+      <div class="upload">
+        <NInput v-model:value="uploadNote" size="small" placeholder="說明（選填），例：購買發票" class="upload-note" />
+        <label class="upload-button">
+          <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,application/pdf,image/*" :disabled="uploading" data-testid="attachment-input" @change="upload" />
+          {{ uploading ? '上傳中…' : '選擇檔案上傳' }}
+        </label>
+        <span class="muted small">PDF、JPEG、PNG、WebP、HEIC，單檔 20 MB 以內</span>
+      </div>
+    </details>
 
     <InterfaceDialog v-model:show="interfaceDialog.show" :device-id="device.id" :interface="interfaceDialog.target" :devices="devices" @saved="load" />
     <IpAssignmentDialog v-model:show="ipDialog.show" :interface-id="ipDialog.interfaceId" :type-id="device.type_id" :assignment="ipDialog.target" @saved="load" />
@@ -267,10 +385,128 @@ function deleteAssignment(target: Assignment) {
   padding: 10px 14px;
 }
 
-.section-head {
+/* 可收合區塊：summary 內放標題與數量，沒有資料時顯示「無」 */
+.block > summary {
   display: flex;
-  justify-content: space-between;
   align-items: baseline;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+}
+
+.block > summary::-webkit-details-marker {
+  display: none;
+}
+
+.block > summary .section-title {
+  margin: 0;
+}
+
+.block > summary::after {
+  content: '展開';
+  font-size: 0.82rem;
+  color: var(--primary);
+}
+
+.block[open] > summary::after {
+  content: '收合';
+}
+
+.block[open] > summary {
+  margin-bottom: 12px;
+}
+
+.count {
+  margin-left: auto;
+  margin-right: 12px;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.summary-action {
+  margin-right: 12px;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.small {
+  font-size: 0.86rem;
+}
+
+.services .service {
+  display: block;
+  border-top: 1px solid var(--line);
+}
+
+.child-group + .child-group {
+  margin-top: 8px;
+}
+
+.attachments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.attachments li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.thumb img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+}
+
+.file {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+
+.upload-note {
+  max-width: 280px;
+}
+
+.upload-button {
+  position: relative;
+  display: inline-block;
+  padding: 4px 12px;
+  border: 1px dashed var(--primary);
+  border-radius: 6px;
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.upload-button input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.upload-button:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .nics {

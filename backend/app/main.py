@@ -11,20 +11,28 @@ from app.db import make_engine
 from app.errors import AppError, app_error_handler
 from app.migrations import upgrade_to_head
 from app.routers import (
+    attachments,
     auth,
     device_types,
     devices,
     discovered,
     exports,
+    graphs,
     imports,
     interfaces,
+    ip_overview,
     networks,
+    nginx,
     notifications,
+    overview,
     reminders,
     renewals,
     scan,
+    services,
+    tunnels,
 )
 from app.runtime import Runtime
+from app.services import attachments as attachment_service
 
 # 需要登入的業務路由；新增功能時加在這裡即自動受保護。
 PROTECTED_ROUTERS: list[APIRouter] = [
@@ -39,6 +47,13 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     renewals.router,
     reminders.router,
     notifications.router,
+    services.router,
+    nginx.router,
+    tunnels.router,
+    attachments.router,
+    overview.router,
+    ip_overview.router,
+    graphs.router,
 ]
 
 
@@ -53,6 +68,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         upgrade_to_head(engine)
+        with session_factory() as db:
+            attachment_service.cleanup_orphans(db, settings.attachments_dir)
         runtime.start()
         yield
         runtime.shutdown()

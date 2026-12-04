@@ -803,6 +803,326 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Services */
+        get: operations["list_services_api_services_get"];
+        put?: never;
+        /** Create Service */
+        post: operations["create_service_api_services_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{service_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Service */
+        get: operations["get_service_api_services__service_id__get"];
+        /** Update Service */
+        put: operations["update_service_api_services__service_id__put"];
+        post?: never;
+        /** Delete Service */
+        delete: operations["delete_service_api_services__service_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/nginx-sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Sites */
+        get: operations["list_sites_api_nginx_sites_get"];
+        put?: never;
+        /** Create Site */
+        post: operations["create_site_api_nginx_sites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/nginx-sites/{site_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Site */
+        get: operations["get_site_api_nginx_sites__site_id__get"];
+        /** Update Site */
+        put: operations["update_site_api_nginx_sites__site_id__put"];
+        post?: never;
+        /** Delete Site */
+        delete: operations["delete_site_api_nginx_sites__site_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/nginx-sites/{site_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Site Snapshots */
+        get: operations["site_snapshots_api_nginx_sites__site_id__snapshots_get"];
+        put?: never;
+        /** Save Snapshot */
+        post: operations["save_snapshot_api_nginx_sites__site_id__snapshots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tunnels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tunnels */
+        get: operations["list_tunnels_api_tunnels_get"];
+        put?: never;
+        /** Create Tunnel */
+        post: operations["create_tunnel_api_tunnels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tunnels/{tunnel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tunnel */
+        get: operations["get_tunnel_api_tunnels__tunnel_id__get"];
+        /** Update Tunnel */
+        put: operations["update_tunnel_api_tunnels__tunnel_id__put"];
+        post?: never;
+        /** Delete Tunnel */
+        delete: operations["delete_tunnel_api_tunnels__tunnel_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tunnels/{tunnel_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tunnel Snapshots */
+        get: operations["tunnel_snapshots_api_tunnels__tunnel_id__snapshots_get"];
+        put?: never;
+        /** Save Tunnel Snapshot */
+        post: operations["save_tunnel_snapshot_api_tunnels__tunnel_id__snapshots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tunnels/{tunnel_id}/hostnames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Hostname */
+        post: operations["create_hostname_api_tunnels__tunnel_id__hostnames_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tunnel-hostnames/{hostname_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Hostname */
+        put: operations["update_hostname_api_tunnel_hostnames__hostname_id__put"];
+        post?: never;
+        /** Delete Hostname */
+        delete: operations["delete_hostname_api_tunnel_hostnames__hostname_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/nginx-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suggest Sites */
+        get: operations["suggest_sites_api_nginx_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tunnel-hostnames/{hostname_id}/path": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Hostname Path */
+        get: operations["hostname_path_api_tunnel_hostnames__hostname_id__path_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{device_id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Attachments */
+        get: operations["list_attachments_api_devices__device_id__attachments_get"];
+        put?: never;
+        /** Upload Attachment */
+        post: operations["upload_attachment_api_devices__device_id__attachments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/attachments/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Attachment */
+        get: operations["download_attachment_api_attachments__attachment_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Attachment */
+        delete: operations["delete_attachment_api_attachments__attachment_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Attachments */
+        get: operations["export_attachments_api_export_attachments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/{device_id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Device Overview */
+        get: operations["device_overview_api_devices__device_id__overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/networks/{network_id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Network Overview */
+        get: operations["network_overview_api_networks__network_id__overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/graphs/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Graph */
+        get: operations["graph_api_graphs__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -821,6 +1141,55 @@ export interface components {
              * Format: date
              */
             due_date: string;
+        };
+        /** AddressOut */
+        AddressOut: {
+            /** Ip */
+            ip: string;
+            /** Zone Id */
+            zone_id: number | null;
+            /** Zone Name */
+            zone_name: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "anomaly" | "assigned" | "unregistered" | "free";
+            /** Device Id */
+            device_id?: number | null;
+            /** Device Name */
+            device_name?: string | null;
+            /** Interface Id */
+            interface_id?: number | null;
+            /** Discovered Id */
+            discovered_id?: number | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** AttachmentOut */
+        AttachmentOut: {
+            /** Id */
+            id: number;
+            /** Device Id */
+            device_id: number;
+            /** Original Name */
+            original_name: string;
+            /** Content Type */
+            content_type: string;
+            /** Size */
+            size: number;
+            /** Description */
+            description: string | null;
+            /**
+             * Uploaded At
+             * Format: date-time
+             */
+            uploaded_at: string;
+            /**
+             * Previewable
+             * @default false
+             */
+            previewable: boolean;
         };
         /** AuthStatus */
         AuthStatus: {
@@ -845,6 +1214,16 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** Body_upload_attachment_api_devices__device_id__attachments_post */
+        Body_upload_attachment_api_devices__device_id__attachments_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /** Description */
+            description?: string | null;
         };
         /** CategoryIn */
         CategoryIn: {
@@ -1102,6 +1481,97 @@ export interface components {
             /** Missing */
             missing: string[];
         };
+        /** DeviceOverviewOut */
+        DeviceOverviewOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Type Id */
+            type_id: number;
+            /** Type Name */
+            type_name: string;
+            /** Category Id */
+            category_id: number;
+            /** Category Name */
+            category_name: string;
+            /** Is Physical */
+            is_physical: boolean;
+            installed_in: components["schemas"]["Ref"] | null;
+            power_source: components["schemas"]["Ref"] | null;
+            /** Model */
+            model: string | null;
+            /** Serial Number */
+            serial_number: string | null;
+            /** Location */
+            location: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "idle" | "retired" | "transferred";
+            /** Purchase Date */
+            purchase_date: string | null;
+            /**
+             * Purchase Date Precision
+             * @enum {string}
+             */
+            purchase_date_precision: "day" | "month" | "year" | "unknown";
+            /** Purchase Source */
+            purchase_source: string | null;
+            /** Price */
+            price: number | null;
+            /** Warranty Expires On */
+            warranty_expires_on: string | null;
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "confirmed" | "estimated" | "unknown";
+            /** Attributes */
+            attributes: {
+                [key: string]: unknown;
+            };
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Notes */
+            notes: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Interfaces */
+            interfaces: components["schemas"]["InterfaceOut"][];
+            /**
+             * Online Status
+             * @enum {string}
+             */
+            online_status: "online" | "offline" | "unknown";
+            /** Missing */
+            missing: string[];
+            /** Parent Chain */
+            parent_chain: components["schemas"]["Ref"][];
+            /** Children */
+            children: components["schemas"]["DeviceChild"][];
+            /** Powered Devices */
+            powered_devices: components["schemas"]["Ref"][];
+            /** Renewals */
+            renewals: components["schemas"]["RenewalRef"][];
+            /** Services */
+            services: components["schemas"]["HostedService"][];
+            /** Tunnels */
+            tunnels: components["schemas"]["HostedTunnel"][];
+            /** Nginx Sites */
+            nginx_sites: components["schemas"]["HostedSite"][];
+            /** Attachments */
+            attachments: components["schemas"]["AttachmentOut"][];
+        };
         /** DeviceTypeIn */
         DeviceTypeIn: {
             /** Category Id */
@@ -1198,10 +1668,143 @@ export interface components {
              */
             required: boolean;
         };
+        /** GraphEdge */
+        GraphEdge: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Label */
+            label?: string | null;
+        };
+        /** GraphNode */
+        GraphNode: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "service" | "nginx_site" | "tunnel" | "hostname" | "url" | "zone";
+            /** Label */
+            label: string;
+            /** Sublabel */
+            sublabel?: string | null;
+            /** Link */
+            link: string;
+            /** Group */
+            group?: string | null;
+        };
+        /** GraphOut */
+        GraphOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "hosts" | "exposure" | "power" | "zones" | "wiring";
+            /** Nodes */
+            nodes: components["schemas"]["GraphNode"][];
+            /** Edges */
+            edges: components["schemas"]["GraphEdge"][];
+            /**
+             * Unwired
+             * @default []
+             */
+            unwired: components["schemas"]["Ref"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HostedService */
+        HostedService: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            host: components["schemas"]["Ref"];
+            /** Port */
+            port: number | null;
+            /**
+             * Deploy Method
+             * @enum {string}
+             */
+            deploy_method: "docker" | "system";
+            /**
+             * Exposure
+             * @enum {string}
+             */
+            exposure: "none" | "tunnel" | "direct_port";
+            /** Direct Public Url */
+            direct_public_url: string | null;
+            /** Backup Method */
+            backup_method: string | null;
+            /** Monitor Url */
+            monitor_url: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Public Urls */
+            public_urls: components["schemas"]["PublicUrl"][];
+            /** Reverse Proxies */
+            reverse_proxies: components["schemas"]["ReverseProxy"][];
+            /** Missing Tunnel Hostname */
+            missing_tunnel_hostname: boolean;
+            /** On Child */
+            on_child: boolean;
+        };
+        /** HostedSite */
+        HostedSite: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Listen Port */
+            listen_port: number;
+        };
+        /** HostedTunnel */
+        HostedTunnel: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Hostname Count */
+            hostname_count: number;
+        };
+        /** HostnameIn */
+        HostnameIn: {
+            /** Hostname */
+            hostname: string;
+            /** Service Id */
+            service_id?: number | null;
+            /** Nginx Site Id */
+            nginx_site_id?: number | null;
+            /** Internal Address */
+            internal_address: string;
+            /**
+             * Access Protected
+             * @default false
+             */
+            access_protected: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** HostnameOut */
+        HostnameOut: {
+            /** Id */
+            id: number;
+            /** Tunnel Id */
+            tunnel_id: number;
+            /** Hostname */
+            hostname: string;
+            service: components["schemas"]["Ref"] | null;
+            nginx_site: components["schemas"]["Ref"] | null;
+            /** Internal Address */
+            internal_address: string;
+            /** Access Protected */
+            access_protected: boolean;
+            /** Notes */
+            notes: string | null;
         };
         /** ImportRow */
         ImportRow: {
@@ -1410,6 +2013,65 @@ export interface components {
             /** Assignment Count */
             assignment_count: number;
         };
+        /** NetworkOverviewOut */
+        NetworkOverviewOut: {
+            /** Network Id */
+            network_id: number;
+            /** Name */
+            name: string;
+            /** Cidr */
+            cidr: string;
+            /** Addresses */
+            addresses: components["schemas"]["AddressOut"][];
+            /** Zones */
+            zones: components["schemas"]["ZoneStats"][];
+        };
+        /** NginxSiteIn */
+        NginxSiteIn: {
+            /** Host Device Id */
+            host_device_id: number;
+            /** Server Name */
+            server_name: string;
+            /** Upstream Service Id */
+            upstream_service_id?: number | null;
+            /**
+             * Listen Port
+             * @default 80
+             */
+            listen_port: number;
+            /**
+             * Ssl Source
+             * @default none
+             * @enum {string}
+             */
+            ssl_source: "none" | "letsencrypt" | "cloudflare_origin" | "self_signed" | "other";
+            /** Config Path */
+            config_path?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** NginxSiteOut */
+        NginxSiteOut: {
+            /** Id */
+            id: number;
+            host: components["schemas"]["Ref"];
+            /** Server Name */
+            server_name: string;
+            upstream: components["schemas"]["Ref"] | null;
+            /** Listen Port */
+            listen_port: number;
+            /**
+             * Ssl Source
+             * @enum {string}
+             */
+            ssl_source: "none" | "letsencrypt" | "cloudflare_origin" | "self_signed" | "other";
+            /** Config Path */
+            config_path: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Modified At */
+            modified_at: string | null;
+        };
         /** NotificationLogOut */
         NotificationLogOut: {
             /** Id */
@@ -1470,6 +2132,20 @@ export interface components {
             /** Row Numbers */
             row_numbers: number[];
         };
+        /** PathSegment */
+        PathSegment: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "hostname" | "tunnel" | "nginx_site" | "service" | "device";
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Link */
+            link: string;
+        };
         /** PendingDevice */
         PendingDevice: {
             /** Id */
@@ -1482,6 +2158,19 @@ export interface components {
             confidence: string;
             /** Missing */
             missing: string[];
+        };
+        /** PublicUrl */
+        PublicUrl: {
+            /** Hostname Id */
+            hostname_id: number;
+            /** Hostname */
+            hostname: string;
+            /** Tunnel Id */
+            tunnel_id: number;
+            /** Tunnel Name */
+            tunnel_name: string;
+            /** Access Protected */
+            access_protected: boolean;
         };
         /** Ref */
         Ref: {
@@ -1594,6 +2283,17 @@ export interface components {
              */
             due_date: string;
         };
+        /** ReverseProxy */
+        ReverseProxy: {
+            /** Id */
+            id: number;
+            /** Server Name */
+            server_name: string;
+            /** Listen Port */
+            listen_port: number;
+            /** Host Name */
+            host_name: string;
+        };
         /** RowIssue */
         RowIssue: {
             /** Code */
@@ -1667,6 +2367,148 @@ export interface components {
             tool: "arp-scan" | "nmap";
             /** Offline Threshold */
             offline_threshold: number;
+        };
+        /** ServiceIn */
+        ServiceIn: {
+            /** Name */
+            name: string;
+            /** Host Device Id */
+            host_device_id: number;
+            /** Port */
+            port?: number | null;
+            /**
+             * Deploy Method
+             * @default docker
+             * @enum {string}
+             */
+            deploy_method: "docker" | "system";
+            /**
+             * Exposure
+             * @default none
+             * @enum {string}
+             */
+            exposure: "none" | "tunnel" | "direct_port";
+            /** Direct Public Url */
+            direct_public_url?: string | null;
+            /** Backup Method */
+            backup_method?: string | null;
+            /** Monitor Url */
+            monitor_url?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** ServiceOut */
+        ServiceOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            host: components["schemas"]["Ref"];
+            /** Port */
+            port: number | null;
+            /**
+             * Deploy Method
+             * @enum {string}
+             */
+            deploy_method: "docker" | "system";
+            /**
+             * Exposure
+             * @enum {string}
+             */
+            exposure: "none" | "tunnel" | "direct_port";
+            /** Direct Public Url */
+            direct_public_url: string | null;
+            /** Backup Method */
+            backup_method: string | null;
+            /** Monitor Url */
+            monitor_url: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Public Urls */
+            public_urls: components["schemas"]["PublicUrl"][];
+            /** Reverse Proxies */
+            reverse_proxies: components["schemas"]["ReverseProxy"][];
+            /** Missing Tunnel Hostname */
+            missing_tunnel_hostname: boolean;
+        };
+        /** SiteSuggestion */
+        SiteSuggestion: {
+            /** Id */
+            id: number;
+            /** Server Name */
+            server_name: string;
+            /** Listen Port */
+            listen_port: number;
+            /** Host Name */
+            host_name: string;
+        };
+        /** SnapshotIn */
+        SnapshotIn: {
+            /** Content */
+            content: string;
+        };
+        /** SnapshotOut */
+        SnapshotOut: {
+            /** Id */
+            id: number;
+            /** Content */
+            content: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** TunnelIn */
+        TunnelIn: {
+            /** Name */
+            name: string;
+            /** Tunnel Uuid */
+            tunnel_uuid?: string | null;
+            /**
+             * Config Method
+             * @default config_yml
+             * @enum {string}
+             */
+            config_method: "dashboard" | "config_yml";
+            /** Host Device Id */
+            host_device_id: number;
+            /**
+             * Install Method
+             * @default docker
+             * @enum {string}
+             */
+            install_method: "docker" | "system";
+            /** Created On */
+            created_on?: string | null;
+            /** Credentials Location */
+            credentials_location?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** TunnelOut */
+        TunnelOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Tunnel Uuid */
+            tunnel_uuid: string | null;
+            /** Config Method */
+            config_method: string;
+            host: components["schemas"]["Ref"];
+            /** Install Method */
+            install_method: string;
+            /** Created On */
+            created_on: string | null;
+            /** Credentials Location */
+            credentials_location: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Modified At */
+            modified_at: string | null;
+            /** Hostnames */
+            hostnames: components["schemas"]["HostnameOut"][];
         };
         /** UpcomingItem */
         UpcomingItem: {
@@ -1742,6 +2584,21 @@ export interface components {
             size: number;
             /** Used */
             used: number;
+        };
+        /** ZoneStats */
+        ZoneStats: {
+            /** Zone Id */
+            zone_id: number | null;
+            /** Name */
+            name: string;
+            /** Range Label */
+            range_label: string | null;
+            /** Total */
+            total: number;
+            /** Assigned */
+            assigned: number;
+            /** Available */
+            available: number;
         };
     };
     responses: never;
@@ -3576,6 +4433,1000 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NotificationLogOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_services_api_services_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                host_device_id?: number | null;
+                deploy_method?: ("docker" | "system") | null;
+                exposure?: ("none" | "tunnel" | "direct_port") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_service_api_services_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_service_api_services__service_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_service_api_services__service_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_service_api_services__service_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_sites_api_nginx_sites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NginxSiteOut"][];
+                };
+            };
+        };
+    };
+    create_site_api_nginx_sites_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NginxSiteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NginxSiteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_site_api_nginx_sites__site_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NginxSiteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_site_api_nginx_sites__site_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NginxSiteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NginxSiteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_site_api_nginx_sites__site_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    site_snapshots_api_nginx_sites__site_id__snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_snapshot_api_nginx_sites__site_id__snapshots_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tunnels_api_tunnels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"][];
+                };
+            };
+        };
+    };
+    create_tunnel_api_tunnels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tunnel_api_tunnels__tunnel_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_tunnel_api_tunnels__tunnel_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_tunnel_api_tunnels__tunnel_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tunnel_snapshots_api_tunnels__tunnel_id__snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_tunnel_snapshot_api_tunnels__tunnel_id__snapshots_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_hostname_api_tunnels__tunnel_id__hostnames_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostnameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostnameOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_hostname_api_tunnel_hostnames__hostname_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hostname_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostnameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostnameOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_hostname_api_tunnel_hostnames__hostname_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hostname_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_sites_api_nginx_suggestions_get: {
+        parameters: {
+            query: {
+                address: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SiteSuggestion"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hostname_path_api_tunnel_hostnames__hostname_id__path_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hostname_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathSegment"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_attachments_api_devices__device_id__attachments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_attachment_api_devices__device_id__attachments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_attachment_api_devices__device_id__attachments_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_attachment_api_attachments__attachment_id__get: {
+        parameters: {
+            query?: {
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                attachment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_attachment_api_attachments__attachment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                attachment_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_attachments_api_export_attachments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    device_overview_api_devices__device_id__overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceOverviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    network_overview_api_networks__network_id__overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                network_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkOverviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    graph_api_graphs__kind__get: {
+        parameters: {
+            query?: {
+                include_retired?: boolean;
+            };
+            header?: never;
+            path: {
+                kind: "hosts" | "exposure" | "power" | "zones" | "wiring";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphOut"];
                 };
             };
             /** @description Validation Error */

@@ -344,3 +344,115 @@ class NotificationLog(Base):
     status: Mapped[str] = mapped_column(String(16), default="pending")
     retries: Mapped[int] = mapped_column(default=0)
     last_error: Mapped[str | None] = mapped_column(Text)
+
+
+# ── 第三期：服務、Nginx、Cloudflare Tunnel、設定快照與附件 ──
+
+
+# 服務：公開網址與反向代理不在此存欄位，由 Tunnel 公開網址與 Nginx 站台反查，避免雙向資料不同步。
+# 只有「直接開 Port」的服務才手動填公開網址。
+class Service(Base):
+    __tablename__ = "services"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    port: Mapped[int | None]
+    deploy_method: Mapped[str] = mapped_column(String(16), default="docker")
+    exposure: Mapped[str] = mapped_column(String(16), default="none")
+    direct_public_url: Mapped[str | None] = mapped_column(String(255))
+    backup_method: Mapped[str | None] = mapped_column(String(255))
+    monitor_url: Mapped[str | None] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    host: Mapped[Device] = relationship()
+
+
+# Nginx 反向代理站台；同一主機上 server_name + 監聽 Port 唯一。
+class NginxSite(Base):
+    __tablename__ = "nginx_sites"
+    __table_args__ = (UniqueConstraint("host_device_id", "server_name", "listen_port"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    server_name: Mapped[str] = mapped_column(String(255))
+    upstream_service_id: Mapped[int | None] = mapped_column(
+        ForeignKey("services.id", ondelete="RESTRICT")
+    )
+    listen_port: Mapped[int] = mapped_column(default=80)
+    ssl_source: Mapped[str] = mapped_column(String(24), default="none")
+    config_path: Mapped[str | None] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    host: Mapped[Device] = relationship()
+    upstream: Mapped[Service | None] = relationship()
+
+
+# Cloudflare Tunnel；只記錄憑證「存放在哪裡」，絕不保存憑證本身。
+class Tunnel(Base):
+    __tablename__ = "tunnels"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    tunnel_uuid: Mapped[str | None] = mapped_column(String(36), unique=True)
+    config_method: Mapped[str] = mapped_column(String(16), default="config_yml")
+    host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    install_method: Mapped[str] = mapped_column(String(16), default="docker")
+    created_on: Mapped[date | None] = mapped_column(Date)
+    credentials_location: Mapped[str | None] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    host: Mapped[Device] = relationship()
+    hostnames: Mapped[list["TunnelHostname"]] = relationship(
+        back_populates="tunnel",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="TunnelHostname.hostname",
+    )
+
+
+# Tunnel 的公開網址（主機名稱全域唯一）；可經由 Nginx 站台再到服務。
+class TunnelHostname(Base):
+    __tablename__ = "tunnel_hostnames"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tunnel_id: Mapped[int] = mapped_column(ForeignKey("tunnels.id", ondelete="CASCADE"))
+    hostname: Mapped[str] = mapped_column(String(255), unique=True)
+    service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    nginx_site_id: Mapped[int | None] = mapped_column(
+        ForeignKey("nginx_sites.id", ondelete="RESTRICT")
+    )
+    internal_address: Mapped[str] = mapped_column(String(255))
+    access_protected: Mapped[bool] = mapped_column(default=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    tunnel: Mapped[Tunnel] = relationship(back_populates="hostnames")
+    service: Mapped[Service | None] = relationship()
+    nginx_site: Mapped[NginxSite | None] = relationship()
+
+
+# Nginx 站台與 Tunnel 共用的設定快照；每次內容改變新增一筆，created_at 即修改時間。
+# owner 是多型參照（無外鍵），刪除站台或 Tunnel 時由程式一併刪除。
+class ConfigSnapshot(Base):
+    __tablename__ = "config_snapshots"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner_type: Mapped[str] = mapped_column(String(16))
+    owner_id: Mapped[int]
+    content: Mapped[str] = mapped_column(Text)
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 設備附件的中繼資料；檔案以 UUID 名稱存於資料目錄，避免使用者檔名造成路徑穿越。
+class Attachment(Base):
+    __tablename__ = "attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
+    stored_name: Mapped[str] = mapped_column(String(64), unique=True)
+    original_name: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(64))
+    size: Mapped[int]
+    description: Mapped[str | None] = mapped_column(String(255))
+    uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime)
