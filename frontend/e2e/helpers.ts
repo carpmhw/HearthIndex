@@ -17,3 +17,21 @@ export async function pick(page: Page, trigger: ReturnType<Page['locator']>, opt
   await page.keyboard.type(option)
   await page.locator('.n-base-select-option', { hasText: new RegExp(`^${option}$`) }).first().click()
 }
+
+// 端對端測試的資料目錄（與 playwright.config.ts 相同）；測試用掃描器讀取其中的 scan.json。
+export const E2E_DATA_DIR = new URL('../.e2e-data/', import.meta.url)
+
+// 第二期流程依賴測試用掃描器與通知檔，對已部署的容器執行時無法使用。
+export const usesFixtures = !process.env.E2E_BASE_URL
+
+// 指定下一次掃描「看到」的設備。
+export async function setScanResult(hosts: { ip: string; mac: string }[]) {
+  const { writeFile } = await import('node:fs/promises')
+  await writeFile(new URL('scan.json', E2E_DATA_DIR), JSON.stringify(hosts))
+}
+
+// 以台北時間計算 N 天後的日期字串（YYYY-MM-DD）。
+export function taipeiDate(offsetDays: number): string {
+  const d = new Date(Date.now() + offsetDays * 86400000)
+  return d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Taipei' })
+}

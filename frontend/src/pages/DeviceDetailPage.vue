@@ -6,13 +6,16 @@ import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AddressTape from '../components/AddressTape.vue'
 import InterfaceDialog from '../components/InterfaceDialog.vue'
 import IpAssignmentDialog from '../components/IpAssignmentDialog.vue'
+import PresenceBadge from '../components/PresenceBadge.vue'
 import { useCatalog } from '../composables/useCatalog'
 import {
   CONFIDENCE_LABELS,
   CONNECTION_LABELS,
   IP_KIND_LABELS,
   MISSING_LABELS,
+  RENEWAL_KIND_LABELS,
   STATUS_LABELS,
+  formatDateTime,
   formatPurchaseDate,
 } from '../utils/format'
 
@@ -127,6 +130,8 @@ function deleteAssignment(target: Assignment) {
         <div class="muted subtitle">
           {{ device.category_name }}／{{ device.type_name }}
           <NTag size="small" :type="device.status === 'active' ? 'success' : 'default'" :bordered="false">{{ STATUS_LABELS[device.status] }}</NTag>
+          <PresenceBadge :state="device.online_status" data-testid="device-presence" />
+          <span v-if="device.last_seen_at">最後上線 {{ formatDateTime(device.last_seen_at) }}</span>
         </div>
       </div>
       <div class="head-actions">
@@ -152,6 +157,7 @@ function deleteAssignment(target: Assignment) {
             <span class="muted">{{ CONNECTION_LABELS[nic.connection_type] }}</span>
             <AddressTape v-if="nic.mac" :value="nic.mac" :private="nic.is_private_mac" :title="nic.is_private_mac ? '私人隨機 MAC' : undefined" />
             <span v-else class="muted">MAC 未填</span>
+            <PresenceBadge v-if="nic.mac" :state="nic.presence" />
             <span class="spacer" />
             <NButton size="tiny" quaternary @click="interfaceDialog = { show: true, target: nic }">編輯</NButton>
             <NButton size="tiny" quaternary type="error" @click="deleteInterface(nic)">刪除</NButton>
@@ -166,6 +172,7 @@ function deleteAssignment(target: Assignment) {
               <AddressTape :value="a.ip" />
               <span class="muted">{{ IP_KIND_LABELS[a.kind] }}，{{ a.network_name }}{{ a.zone_name ? `／${a.zone_name}` : '' }}</span>
               <span v-if="a.zone_warning" class="warn" data-testid="zone-warning">{{ a.zone_warning }}</span>
+              <span v-if="a.anomaly" class="warn danger" data-testid="ip-anomaly">實際使用 {{ a.observed_ip }}，保留未生效</span>
               <span class="spacer" />
               <NButton size="tiny" quaternary @click="ipDialog = { show: true, interfaceId: nic.id, target: a }">編輯</NButton>
               <NButton size="tiny" quaternary type="error" @click="deleteAssignment(a)">刪除</NButton>
@@ -205,6 +212,16 @@ function deleteAssignment(target: Assignment) {
         <li v-for="c in device.children" :key="c.id">
           <RouterLink :to="`/devices/${c.id}`">{{ c.name }}</RouterLink>
           <span class="muted">{{ c.type_name }}</span>
+        </li>
+      </ul>
+    </section>
+
+    <section v-if="device.renewals.length" class="panel" aria-labelledby="renewals-title">
+      <h2 id="renewals-title" class="section-title">到期項目</h2>
+      <ul class="plain">
+        <li v-for="r in device.renewals" :key="r.id">
+          <RouterLink to="/renewals">{{ r.name }}</RouterLink>
+          <span class="muted">{{ RENEWAL_KIND_LABELS[r.kind] }}，{{ r.due_date }} 到期</span>
         </li>
       </ul>
     </section>
@@ -299,6 +316,12 @@ function deleteAssignment(target: Assignment) {
   padding: 1px 6px;
   font-size: 0.88rem;
   margin: 6px 0 0;
+}
+
+.warn.danger {
+  color: var(--danger);
+  background: #fbeceb;
+  margin: 0;
 }
 
 .wire {

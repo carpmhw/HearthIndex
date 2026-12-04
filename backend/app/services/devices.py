@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
-from app.models import Device, DeviceType, Interface
+from app.models import Device, DeviceType, Interface, Renewal
 
 INACTIVE_STATUSES = {"retired", "transferred"}
 
@@ -130,6 +130,13 @@ def _connected_interfaces(db: Session, device_id: int) -> list[dict]:
         )
     )
     return [{"kind": "連接到", "id": i.device_id, "name": i.device.name} for i in rows]
+
+
+# 被到期項目設為關聯設備（第二期）。
+@device_reference
+def _renewals(db: Session, device_id: int) -> list[dict]:
+    rows = db.scalars(select(Renewal).where(Renewal.device_id == device_id))
+    return [{"kind": "到期項目", "id": r.id, "name": r.name} for r in rows]
 
 
 # 刪除設備：仍被參照時 409 並列出參照者；否則連同網卡與 IP 配置一併刪除。

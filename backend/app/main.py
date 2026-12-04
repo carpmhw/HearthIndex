@@ -5,11 +5,26 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
+from app.clock import Clock
 from app.config import Settings
 from app.db import make_engine
 from app.errors import AppError, app_error_handler
 from app.migrations import upgrade_to_head
-from app.routers import auth, device_types, devices, exports, imports, interfaces, networks
+from app.routers import (
+    auth,
+    device_types,
+    devices,
+    discovered,
+    exports,
+    imports,
+    interfaces,
+    networks,
+    notifications,
+    reminders,
+    renewals,
+    scan,
+)
+from app.runtime import Runtime
 
 # 需要登入的業務路由；新增功能時加在這裡即自動受保護。
 PROTECTED_ROUTERS: list[APIRouter] = [
@@ -19,18 +34,28 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     networks.router,
     imports.router,
     exports.router,
+    scan.router,
+    discovered.router,
+    renewals.router,
+    reminders.router,
+    notifications.router,
 ]
 
 
 # 應用工廠：每個 app 擁有自己的引擎與設定，測試可各自指向暫存資料庫；啟動時自動遷移到最新結構。
-def create_app(settings: Settings | None = None) -> FastAPI:
+# clock 可替換為 FakeClock，讓測試控制排程與到期計算的「現在」。
+def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
     engine = make_engine(settings.database_path)
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    runtime = Runtime(settings, clock or Clock(), session_factory)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         upgrade_to_head(engine)
+        runtime.start()
         yield
+        runtime.shutdown()
         engine.dispose()
 
     app = FastAPI(
@@ -42,7 +67,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.engine = engine
-    app.state.session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    app.state.session_factory = session_factory
+    app.state.runtime = runtime
     app.add_exception_handler(AppError, app_error_handler)
 
     api = APIRouter(prefix="/api")

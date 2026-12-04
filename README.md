@@ -16,22 +16,53 @@
 
 ```bash
 # 建議綁定主機的內網 IP，避免服務出現在其他網路介面上
-HEARTHINDEX_HOST=192.168.50.10 HEARTHINDEX_PORT=8000 docker compose up -d --build
+HEARTHINDEX_HOST=192.168.50.10 HEARTHINDEX_PORT=8470 docker compose up -d --build
 ```
 
 | 環境變數 | 預設值 | 說明 |
 | --- | --- | --- |
 | `HEARTHINDEX_HOST` | `0.0.0.0` | 服務綁定的位址 |
-| `HEARTHINDEX_PORT` | `8000` | 服務埠號 |
+| `HEARTHINDEX_PORT` | `8470` | 服務埠號 |
 | `HEARTHINDEX_DATABASE_PATH` | `/data/hearthindex.db` | SQLite 資料檔（容器內） |
+| `HEARTHINDEX_TIMEZONE` | `Asia/Taipei` | 每日檢查時間、靜音時段與剩餘天數的時區 |
+| `HEARTHINDEX_BASE_URL` | （空） | 通知內連結的前綴，例如 `http://192.168.50.10:8470` |
+| `HEARTHINDEX_TELEGRAM_BOT_TOKEN` | （空） | Telegram Bot Token，未設定時不發送通知 |
+| `HEARTHINDEX_TELEGRAM_CHAT_ID` | （空） | 接收通知的 Chat ID |
 
-- 容器使用 `network_mode: host`（第二期掃描區網需要），因此埠號直接開在主機上。
+Telegram 憑證只放在環境變數，系統不會寫入資料庫、也不會出現在畫面與匯出檔中。建議寫在與 `docker-compose.yml` 同目錄的 `.env` 檔（已被 `.gitignore` 排除）：
+
+```bash
+HEARTHINDEX_HOST=192.168.50.10
+HEARTHINDEX_BASE_URL=http://192.168.50.10:8470
+HEARTHINDEX_TELEGRAM_BOT_TOKEN=123456:ABC...
+HEARTHINDEX_TELEGRAM_CHAT_ID=123456789
+```
+
+- 容器使用 `network_mode: host`，因此埠號直接開在主機上。
 - 所有資料存在 `hearthindex-data` volume 中的單一 SQLite 檔；備份這個 volume 或使用「匯出備份」即可。
 - 管理介面不可透過 Cloudflare Tunnel 或 Nginx 對外公開。
 
+## 發現新設備與到期提醒
+
+### 掃描區網
+
+「掃描」頁面可設定開關（預設關）、頻率（10／30／60 分鐘）、網段、工具（arp-scan 或 nmap）與離線判定次數，並可隨時「立即掃描」。掃描只讀取網路上的 ARP 回應，不會修改路由器設定。
+
+部署限制：
+
+- **只能掃到同一個區網**：家中主機必須直接接在要掃描的網段上；其他網段、遠端網路與 VPS 都掃不到，VPS 的在線狀態會顯示「未知」。
+- **需要 `network_mode: host` 與 `NET_RAW`**：`docker-compose.yml` 已設定 `cap_add: [NET_RAW]`，不使用 privileged。容器內以非 root 使用者執行，掃描工具透過檔案能力取得送封包的權限。
+- **固定單一 worker**：排程器（掃描、每日到期檢查、通知發送）在應用程式內執行，只能有一份。映像的啟動指令已固定 `--workers 1`，請勿改成多個 worker，否則會重複掃描與重複通知。
+
+### 到期提醒與通知
+
+- 每天在設定時間（預設 09:00）檢查設備保固、UPS 電池更換（電池上次更換日 + 壽命年數）與「到期項目」（網域、VPS、憑證、訂閱），依提前天數發送 Telegram 通知；每個門檻只發一次，標記「已處理」後不再提醒。
+- 主機在檢查時間關機時，開機後會補做當天的檢查。
+- 靜音時段內的通知會延後到時段結束後送出；發送失敗會以 1、2、4、8、16 分鐘間隔重試。
+
 ## 首次設定
 
-1. 瀏覽 `http://<主機 IP>:8000`，系統會自動進入「建立管理員」頁面。
+1. 瀏覽 `http://<主機 IP>:8470`，系統會自動進入「建立管理員」頁面。
 2. 輸入帳號與至少 12 個字元的密碼。系統只有這一個帳號，建立後此頁面永久關閉。
 3. 登入狀態閒置 7 天後失效，需要重新登入。
 
@@ -80,7 +111,7 @@ docker exec -it hearthindex python -m app.cli reset-password
 # 後端（Python 3.12，使用 uv）
 cd backend
 uv sync
-uv run uvicorn app.main:create_app --factory --reload   # http://127.0.0.1:8000
+uv run uvicorn app.main:create_app --factory --reload --port 8470   # http://127.0.0.1:8470
 
 # 前端（使用 pnpm，可用 corepack 啟用）
 cd frontend

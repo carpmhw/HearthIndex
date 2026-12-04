@@ -8,7 +8,11 @@ import { logout, session } from '../session'
 const NAV = [
   { to: '/', label: '首頁', exact: true },
   { to: '/devices', label: '設備' },
+  { to: '/discovered', label: '待確認設備' },
+  { to: '/renewals', label: '到期項目' },
   { to: '/networks', label: '網段與 IP' },
+  { to: '/scan', label: '掃描' },
+  { to: '/notifications', label: '通知' },
   { to: '/device-types', label: '設備類型' },
   { to: '/import', label: '匯入 Excel' },
   { to: '/export', label: '匯出備份' },

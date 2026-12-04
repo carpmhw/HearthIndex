@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.errors import AppError
 from app.models import Device, DeviceType, Interface, IpAssignment
-from app.services import addressing
+from app.services import addressing, discovery
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 IMPORT_FIELDS = ("name", "mac", "ip", "notes", "purchase_date", "purchase_source")
@@ -297,5 +297,10 @@ def commit_rows(db: Session, rows: list[ImportRow]) -> int:
                         kind="dhcp_reservation",
                     )
                 )
+    db.flush()
+    for row_result in results:
+        if row_result.mac:
+            interface = db.scalar(select(Interface).where(Interface.mac == row_result.mac))
+            discovery.mark_bound(db, row_result.mac, interface.id)
     db.commit()
     return len(rows)

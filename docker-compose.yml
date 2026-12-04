@@ -5,10 +5,19 @@ services:
     container_name: hearthindex
     # 第二期掃描區網需要直接接觸主機網路；第一期先採用以免之後改變部署方式。
     network_mode: host
+    # 掃描只需要送 ARP 封包的權限，不使用 privileged。
+    cap_add:
+      - NET_RAW
     environment:
       # 建議改成家中主機的內網 IP（例如 192.168.50.10），避免服務綁到其他網路介面。
       HEARTHINDEX_HOST: ${HEARTHINDEX_HOST:-0.0.0.0}
-      HEARTHINDEX_PORT: ${HEARTHINDEX_PORT:-8000}
+      HEARTHINDEX_PORT: ${HEARTHINDEX_PORT:-8470}
+      HEARTHINDEX_TIMEZONE: ${HEARTHINDEX_TIMEZONE:-Asia/Taipei}
+      # 通知內的連結前綴，例如 http://192.168.50.10:8470
+      HEARTHINDEX_BASE_URL: ${HEARTHINDEX_BASE_URL:-}
+      # Telegram 憑證只放在環境變數（建議寫在 .env，不要提交到版本庫）
+      HEARTHINDEX_TELEGRAM_BOT_TOKEN: ${HEARTHINDEX_TELEGRAM_BOT_TOKEN:-}
+      HEARTHINDEX_TELEGRAM_CHAT_ID: ${HEARTHINDEX_TELEGRAM_CHAT_ID:-}
     volumes:
       - hearthindex-data:/data
     restart: unless-stopped

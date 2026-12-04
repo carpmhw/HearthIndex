@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, Field
 
 from app.models import Device, Interface, IpAssignment
-from app.services import addressing
+from app.services import addressing, scanning
 from app.services.devices import missing_items
 
 DeviceStatus = Literal["active", "idle", "retired", "transferred"]
@@ -15,6 +15,7 @@ Confidence = Literal["confirmed", "estimated", "unknown"]
 DatePrecision = Literal["day", "month", "year", "unknown"]
 ConnectionType = Literal["wired", "2.4g", "5g", "6g"]
 IpKind = Literal["dhcp_reservation", "static"]
+PresenceState = Literal["online", "offline", "unknown"]
 
 
 # 選填文字欄位：去除前後空白，空字串一律視為未填（存 NULL），避免「有填但是空白」的假資料。
@@ -74,6 +75,7 @@ class IpAssignmentOut(BaseModel):
     observed_ip: str | None
     zone_name: str | None
     zone_warning: str | None
+    anomaly: bool
     notes: str | None
 
 
@@ -96,6 +98,7 @@ class InterfaceOut(BaseModel):
     connected_to: Ref | None
     port: str | None
     notes: str | None
+    presence: PresenceState
     ip_assignments: list[IpAssignmentOut]
 
 
@@ -125,6 +128,7 @@ class DeviceOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     interfaces: list[InterfaceOut]
+    online_status: PresenceState
     missing: list[str]
 
 
@@ -133,10 +137,16 @@ class DeviceChild(Ref):
     attributes: dict
 
 
+class RenewalRef(Ref):
+    kind: str
+    due_date: date
+
+
 class DeviceDetailOut(DeviceOut):
     parent_chain: list[Ref]
     children: list[DeviceChild]
     powered_devices: list[Ref]
+    renewals: list[RenewalRef]
 
 
 # 可為 None 的關聯設備轉成 {id, name}。
@@ -157,12 +167,15 @@ def ip_assignment_out(assignment: IpAssignment) -> IpAssignmentOut:
         observed_ip=assignment.observed_ip,
         zone_name=zone.name if zone else None,
         zone_warning=addressing.zone_warning(assignment, assignment.interface.device),
+        anomaly=assignment.observed_ip is not None and assignment.observed_ip != assignment.ip,
         notes=assignment.notes,
     )
 
 
-# 網卡輸出：私人 MAC 由 MAC 推導，連接到的設備帶名稱。
-def interface_out(interface: Interface, connected_to: Device | None) -> InterfaceOut:
+# 網卡輸出：私人 MAC 由 MAC 推導，連接到的設備帶名稱；在線狀態依目前掃描網段判斷。
+def interface_out(
+    interface: Interface, connected_to: Device | None, scan_cidrs: list[str]
+) -> InterfaceOut:
     return InterfaceOut(
         id=interface.id,
         device_id=interface.device_id,
@@ -173,15 +186,21 @@ def interface_out(interface: Interface, connected_to: Device | None) -> Interfac
         connected_to=_ref(connected_to),
         port=interface.port,
         notes=interface.notes,
+        presence=scanning.interface_state(interface.presence, scan_cidrs),
         ip_assignments=[ip_assignment_out(a) for a in interface.ip_assignments],
     )
 
 
 # 設備輸出的共同欄位；find 用來依 id 解析關聯設備（清單用預載的 dict，單筆直接查資料庫）。
-def device_fields(device: Device, find: Callable[[int], Device | None]) -> dict:
+def device_fields(
+    device: Device, find: Callable[[int], Device | None], scan_cidrs: list[str]
+) -> dict:
     def lookup(device_id: int | None) -> Device | None:
         return find(device_id) if device_id else None
 
+    interfaces = [
+        interface_out(i, lookup(i.connected_to_id), scan_cidrs) for i in device.interfaces
+    ]
     return {
         "id": device.id,
         "name": device.name,
@@ -207,6 +226,7 @@ def device_fields(device: Device, find: Callable[[int], Device | None]) -> dict:
         "notes": device.notes,
         "created_at": device.created_at,
         "updated_at": device.updated_at,
-        "interfaces": [interface_out(i, lookup(i.connected_to_id)) for i in device.interfaces],
+        "interfaces": interfaces,
+        "online_status": scanning.device_state([i.presence for i in interfaces]),
         "missing": missing_items(device),
     }

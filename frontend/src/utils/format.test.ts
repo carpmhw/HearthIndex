@@ -30,3 +30,12 @@ describe('日期與時間戳互轉', () => {
     expect(timestampToIsoDate(null)).toBeNull()
   })
 })
+
+describe('describeDays', () => {
+  it('依正負與零描述剩餘天數', async () => {
+    const { describeDays } = await import('./format')
+    expect(describeDays(14)).toBe('剩 14 天')
+    expect(describeDays(0)).toBe('今天到期')
+    expect(describeDays(-3)).toBe('已過期 3 天')
+  })
+})

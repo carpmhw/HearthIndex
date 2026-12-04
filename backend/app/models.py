@@ -130,6 +130,9 @@ class Interface(Base):
         order_by="IpAssignment.id",
     )
 
+    # 掃描狀態（第二期）；沒有紀錄代表從未被掃描看到。
+    presence: Mapped["InterfacePresence | None"] = relationship(lazy="selectin", viewonly=True)
+
     # 第二個十六進位字元為 2、6、A、E 代表本機管理（私人隨機）位址。
     @property
     def is_private_mac(self) -> bool:
@@ -197,3 +200,147 @@ class IpAssignment(Base):
 
     interface: Mapped[Interface] = relationship(back_populates="ip_assignments")
     network: Mapped[Network] = relationship()
+
+
+# ── 第二期：掃描、待確認設備、到期項目、提醒與通知 ──
+
+
+# 掃描設定（單列，id 固定為 1）；預設關閉，避免部署後未經確認就開始掃描區網。
+class ScanSettings(Base):
+    __tablename__ = "scan_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    interval_minutes: Mapped[int] = mapped_column(default=30)
+    cidrs: Mapped[list[str]] = mapped_column(JSON, default=lambda: ["192.168.50.0/24"])
+    tool: Mapped[str] = mapped_column(String(16), default="arp-scan")
+    offline_threshold: Mapped[int] = mapped_column(default=3)
+
+
+# 每次掃描的紀錄；error 有值代表該次掃描失敗且未變更任何狀態。
+class ScanRun(Base):
+    __tablename__ = "scan_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    duration_ms: Mapped[int] = mapped_column(default=0)
+    trigger: Mapped[str] = mapped_column(String(16))
+    found_count: Mapped[int] = mapped_column(default=0)
+    new_count: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+# 網卡的在線狀態；沒有這筆紀錄代表從未被掃描看到（未知）。last_ip 用來判斷是否仍在掃描網段內。
+class InterfacePresence(Base):
+    __tablename__ = "interface_presence"
+
+    interface_id: Mapped[int] = mapped_column(
+        ForeignKey("interfaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    state: Mapped[str] = mapped_column(String(8), default="online")
+    missed_count: Mapped[int] = mapped_column(default=0)
+    last_ip: Mapped[str | None] = mapped_column(String(15))
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 掃描看到但未登記的 MAC；同一 MAC 只有一筆，notified 確保「新設備出現」只通知一次。
+class DiscoveredHost(Base):
+    __tablename__ = "discovered_hosts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mac: Mapped[str] = mapped_column(String(17), unique=True)
+    last_ip: Mapped[str | None] = mapped_column(String(15))
+    vendor: Mapped[str | None] = mapped_column(String(128))
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    status: Mapped[str] = mapped_column(String(8), default="pending")
+    interface_id: Mapped[int | None] = mapped_column(
+        ForeignKey("interfaces.id", ondelete="SET NULL")
+    )
+    notified: Mapped[bool] = mapped_column(default=False)
+
+
+# 到期項目（網域、VPS、憑證、訂閱）；關聯設備以 RESTRICT 保護。
+class Renewal(Base):
+    __tablename__ = "renewals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    kind: Mapped[str] = mapped_column(String(16))
+    device_id: Mapped[int | None] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    due_date: Mapped[date] = mapped_column(Date)
+    cost: Mapped[float | None]
+    currency: Mapped[str | None] = mapped_column(String(8))
+    reminder_days: Mapped[list[int]] = mapped_column(JSON, default=list)
+    auto_renew: Mapped[bool] = mapped_column(default=False)
+    notes: Mapped[str | None] = mapped_column(Text)
+
+
+# 提醒設定（單列）：保固與 UPS 電池的提醒天數、電池壽命、每日檢查時間。
+class ReminderSettings(Base):
+    __tablename__ = "reminder_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    warranty_days: Mapped[list[int]] = mapped_column(JSON, default=lambda: [30])
+    battery_days: Mapped[list[int]] = mapped_column(JSON, default=lambda: [30])
+    battery_life_years: Mapped[int] = mapped_column(default=3)
+    daily_check_time: Mapped[str] = mapped_column(String(5), default="09:00")
+
+
+# 已發送的提醒門檻；唯一約束保證同一事件同一門檻只發一次。
+class ReminderDelivery(Base):
+    __tablename__ = "reminder_deliveries"
+    __table_args__ = (UniqueConstraint("source_type", "source_id", "due_date", "threshold_days"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_type: Mapped[str] = mapped_column(String(16))
+    source_id: Mapped[int]
+    due_date: Mapped[date] = mapped_column(Date)
+    threshold_days: Mapped[int]
+    sent_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 已處理的到期事件；到期日改變即成為新事件，舊紀錄自然失效。
+class ReminderAck(Base):
+    __tablename__ = "reminder_acks"
+    __table_args__ = (UniqueConstraint("source_type", "source_id", "due_date"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_type: Mapped[str] = mapped_column(String(16))
+    source_id: Mapped[int]
+    due_date: Mapped[date] = mapped_column(Date)
+    acked_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 每日檢查已執行的日期（本地日期），用於開機補做。
+class ReminderCheckRun(Base):
+    __tablename__ = "reminder_check_runs"
+
+    check_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    ran_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+# 通知設定（單列）：靜音時段（HH:MM，可跨午夜），以系統時區（環境變數）解讀。
+class NotificationSettings(Base):
+    __tablename__ = "notification_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quiet_start: Mapped[str | None] = mapped_column(String(5))
+    quiet_end: Mapped[str | None] = mapped_column(String(5))
+
+
+# 通知佇列兼發送紀錄（outbox）：產生端只寫入這裡，由發送器依靜音時段與重試規則送出。
+class NotificationLog(Base):
+    __tablename__ = "notification_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    link: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    next_attempt_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    sent_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    retries: Mapped[int] = mapped_column(default=0)
+    last_error: Mapped[str | None] = mapped_column(Text)

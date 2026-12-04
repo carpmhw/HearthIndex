@@ -4,6 +4,7 @@ import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../api/client'
 import AddressTape from '../components/AddressTape.vue'
+import PresenceBadge from '../components/PresenceBadge.vue'
 import { useCatalog } from '../composables/useCatalog'
 import { useIsMobile } from '../composables/useIsMobile'
 import { STATUS_LABELS, toOptions } from '../utils/format'
@@ -73,6 +74,11 @@ function addresses(device: Device) {
   return device.interfaces.flatMap((i) => i.ip_assignments.map((a) => a.ip))
 }
 
+// 任一 IP 配置的觀測 IP 與保留 IP 不符。
+function hasAnomaly(device: Device) {
+  return device.interfaces.some((i) => i.ip_assignments.some((a) => a.anomaly))
+}
+
 function macs(device: Device) {
   return device.interfaces.filter((i) => i.mac).map((i) => ({ mac: i.mac as string, private: i.is_private_mac }))
 }
@@ -90,10 +96,15 @@ const columns = computed<DataTableColumns<Device>>(() => [
     render: (d) => STATUS_LABELS[d.status],
   },
   { title: '位置', key: 'location', render: (d) => d.location ?? '' },
+  { title: '在線', key: 'online_status', render: (d) => h(PresenceBadge, { state: d.online_status }) },
   {
     title: 'IP',
     key: 'ip',
-    render: (d) => h('div', { class: 'tapes' }, addresses(d).map((ip) => h(AddressTape, { value: ip }))),
+    render: (d) =>
+      h('div', { class: 'tapes' }, [
+        ...addresses(d).map((ip) => h(AddressTape, { value: ip })),
+        ...(hasAnomaly(d) ? [h('span', { class: 'anomaly' }, 'IP 異常')] : []),
+      ]),
   },
   {
     title: 'MAC',
@@ -130,6 +141,7 @@ const columns = computed<DataTableColumns<Device>>(() => [
       <li v-for="d in devices" :key="d.id" class="card">
         <RouterLink :to="`/devices/${d.id}`" class="card-name">{{ d.name }}</RouterLink>
         <div class="muted meta">
+          <PresenceBadge :state="d.online_status" />
           {{ d.type_name }}<template v-if="d.location">，{{ d.location }}</template>
           <NTag v-if="d.status !== 'active'" size="small" :bordered="false">{{ STATUS_LABELS[d.status] }}</NTag>
         </div>
@@ -171,6 +183,12 @@ const columns = computed<DataTableColumns<Device>>(() => [
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+:deep(.anomaly) {
+  font-size: 0.8rem;
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .cards {

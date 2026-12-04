@@ -8,7 +8,7 @@ from app.db import get_db, get_or_404
 from app.errors import AppError
 from app.models import Device, Interface
 from app.schemas import InterfaceIn, InterfaceOut, interface_out
-from app.services import addressing
+from app.services import addressing, discovery, scanning
 
 router = APIRouter(tags=["interfaces"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -41,7 +41,7 @@ def _apply(db: Session, interface: Interface, device_id: int, body: InterfaceIn)
 # 回傳網卡輸出（含連接到的設備名稱）。
 def _out(db: Session, interface: Interface) -> InterfaceOut:
     connected = db.get(Device, interface.connected_to_id) if interface.connected_to_id else None
-    return interface_out(interface, connected)
+    return interface_out(interface, connected, scanning.get_settings(db).cidrs)
 
 
 # 前端輸入 MAC 時的即時檢查：格式、私人 MAC 與是否已被其他網卡使用。
@@ -65,6 +65,8 @@ def create_interface(device_id: int, body: InterfaceIn, db: DbSession) -> Interf
     interface = Interface(device_id=device_id)
     _apply(db, interface, device_id, body)
     db.add(interface)
+    db.flush()
+    discovery.mark_bound(db, interface.mac, interface.id)
     db.commit()
     return _out(db, interface)
 
@@ -73,6 +75,7 @@ def create_interface(device_id: int, body: InterfaceIn, db: DbSession) -> Interf
 def update_interface(interface_id: int, body: InterfaceIn, db: DbSession) -> InterfaceOut:
     interface = get_or_404(db, Interface, interface_id, "網卡")
     _apply(db, interface, interface.device_id, body)
+    discovery.mark_bound(db, interface.mac, interface.id)
     db.commit()
     return _out(db, interface)
 

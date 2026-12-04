@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db, get_or_404
 from app.errors import AppError, not_found
-from app.models import Device, DeviceType, Interface, IpAssignment, Network, NetworkZone
+from app.models import Device, DeviceType, Interface, IpAssignment, Network, NetworkZone, Renewal
 from app.schemas import (
     DeviceChild,
     DeviceDetailOut,
@@ -15,9 +15,11 @@ from app.schemas import (
     DeviceOut,
     DeviceStatus,
     Ref,
+    RenewalRef,
     device_fields,
 )
 from app.services import devices as device_service
+from app.services import scanning
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -66,18 +68,24 @@ def _detail(db: Session, device: Device) -> DeviceDetailOut:
         select(Device).where(Device.power_source_id == device.id).order_by(Device.name)
     ).all()
     return DeviceDetailOut(
-        **device_fields(device, lambda i: db.get(Device, i)),
+        **device_fields(device, lambda i: db.get(Device, i), scanning.get_settings(db).cidrs),
         parent_chain=chain,
         children=[
             DeviceChild(id=c.id, name=c.name, type_name=c.type.name, attributes=c.attributes)
             for c in children
         ],
         powered_devices=[Ref(id=p.id, name=p.name) for p in powered],
+        renewals=[
+            RenewalRef(id=r.id, name=r.name, kind=r.kind, due_date=r.due_date)
+            for r in db.scalars(
+                select(Renewal).where(Renewal.device_id == device.id).order_by(Renewal.due_date)
+            )
+        ],
     )
 
 
-# 新增與修改共用的欄位寫入：驗證類型、屬性、購買日精確度與父子關係後才寫入。
-def _apply(db: Session, device: Device, body: DeviceIn) -> None:
+# 新增與修改共用的欄位寫入：驗證類型、屬性、購買日精確度與父子關係後才寫入；待確認設備登記也使用。
+def apply_device_input(db: Session, device: Device, body: DeviceIn) -> None:
     device_type = db.get(DeviceType, body.type_id)
     if device_type is None:
         raise AppError(422, "invalid_type", "類型不存在", field="type_id")
@@ -104,6 +112,7 @@ def list_devices(
 ) -> list[DeviceOut]:
     devices = db.scalars(select(Device).options(*DEVICE_LOAD).order_by(Device.name)).all()
     by_id = {d.id: d for d in devices}
+    cidrs = scanning.get_settings(db).cidrs
     result = []
     for device in devices:
         if status:
@@ -119,7 +128,7 @@ def list_devices(
             continue
         if not device_service.matches_keyword(device, q):
             continue
-        result.append(DeviceOut(**device_fields(device, by_id.get)))
+        result.append(DeviceOut(**device_fields(device, by_id.get, cidrs)))
     return result
 
 
@@ -156,7 +165,7 @@ def get_device(device_id: int, db: DbSession) -> DeviceDetailOut:
 @router.post("", response_model=DeviceDetailOut, status_code=201)
 def create_device(body: DeviceIn, db: DbSession) -> DeviceDetailOut:
     device = Device()
-    _apply(db, device, body)
+    apply_device_input(db, device, body)
     db.add(device)
     db.commit()
     return _detail(db, _load(db, device.id))
@@ -165,7 +174,7 @@ def create_device(body: DeviceIn, db: DbSession) -> DeviceDetailOut:
 @router.put("/{device_id}", response_model=DeviceDetailOut)
 def update_device(device_id: int, body: DeviceIn, db: DbSession) -> DeviceDetailOut:
     device = get_or_404(db, Device, device_id, "設備")
-    _apply(db, device, body)
+    apply_device_input(db, device, body)
     db.commit()
     db.expire_all()
     return _detail(db, _load(db, device_id))

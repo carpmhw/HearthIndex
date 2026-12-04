@@ -75,3 +75,41 @@ export function isoDateToTimestamp(value: string | null | undefined): number | n
   const [y, m, d] = value.split('-').map(Number)
   return new Date(y, m - 1, d).getTime()
 }
+
+export const PRESENCE_LABELS: Record<string, string> = {
+  online: '在線',
+  offline: '離線',
+  unknown: '未知',
+}
+
+export const RENEWAL_KIND_LABELS: Record<string, string> = {
+  domain: '網域',
+  vps: 'VPS',
+  certificate: '憑證',
+  subscription: '訂閱',
+}
+
+export const NOTIFY_STATUS_LABELS: Record<string, string> = {
+  pending: '待發送',
+  sent: '已發送',
+  failed: '失敗',
+  unconfigured: '管道未設定',
+}
+
+export const SCAN_TRIGGER_LABELS: Record<string, string> = {
+  manual: '手動',
+  schedule: '排程',
+}
+
+// 剩餘天數的白話描述（與後端通知用語一致）。
+export function describeDays(days: number): string {
+  if (days > 0) return `剩 ${days} 天`
+  if (days === 0) return '今天到期'
+  return `已過期 ${-days} 天`
+}
+
+// 顯示日期時間（本地時區，到分鐘）。
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return '—'
+  return new Date(value).toLocaleString('zh-TW', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}

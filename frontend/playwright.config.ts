@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const dataDir = path.join(here, 'test-results', 'e2e-data')
+// 不放在 test-results：Playwright 開跑時會清空該目錄，可能刪到伺服器正在使用的資料庫。
+export const dataDir = path.join(here, '.e2e-data')
 const port = Number(process.env.E2E_PORT ?? 8765)
 
 // 端對端測試：以建置後的前端 + 真正的 FastAPI 後端執行，每次測試從空白資料庫開始。
@@ -30,6 +31,9 @@ export default defineConfig({
         env: {
           HEARTHINDEX_DATABASE_PATH: path.join(dataDir, 'e2e.db'),
           HEARTHINDEX_STATIC_DIR: path.join(here, 'dist'),
+          // 以檔案取代真實掃描與 Telegram，讓第二期流程可重現
+          HEARTHINDEX_SCANNER_FIXTURE: path.join(dataDir, 'scan.json'),
+          HEARTHINDEX_NOTIFY_FIXTURE: path.join(dataDir, 'notifications.jsonl'),
         },
       },
 })
