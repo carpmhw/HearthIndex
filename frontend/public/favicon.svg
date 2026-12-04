@@ -1,1 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#1f3a5c"/><rect x="7" y="9" width="18" height="6" rx="1.5" fill="#f6e27a"/><rect x="7" y="18" width="18" height="6" rx="1.5" fill="#9fc2e8"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- HearthIndex 圖示唯一來源：亮著一格窗的房子。滿版方形不留圓角，favicon 的圓角由 pnpm gen:icons 加上。 -->
+  <rect width="32" height="32" rx="7" fill="#1f3a5c"/>
+  <path d="M16 5.5 4.8 15H8v11.5h16V15h3.2Z" fill="#e8eef6"/>
+  <rect x="11" y="16.5" width="4.4" height="4" rx="0.6" fill="#1f3a5c"/>
+  <rect x="16.6" y="16.5" width="4.4" height="4" rx="0.6" fill="#f6e27a"/>
+  <rect x="11" y="21.7" width="4.4" height="4" rx="0.6" fill="#1f3a5c"/>
+  <rect x="16.6" y="21.7" width="4.4" height="4" rx="0.6" fill="#1f3a5c"/>
+</svg>

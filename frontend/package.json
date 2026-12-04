@@ -10,7 +10,8 @@
     "gen:api": "uv --directory ../backend run python -m app.cli openapi > node_modules/.openapi.json && openapi-typescript node_modules/.openapi.json -o src/api/schema.d.ts",
     "test": "vitest run",
     "e2e": "playwright test",
-    "typecheck": "vue-tsc -b"
+    "typecheck": "vue-tsc -b",
+    "gen:icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.4",

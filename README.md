@@ -147,6 +147,8 @@ corepack pnpm gen:api   # 後端 API 變更後重新產生 src/api/schema.d.ts
 
 資料庫結構以 Alembic 管理，應用程式啟動時會自動套用尚未執行的遷移。
 
+網站圖示（瀏覽器分頁、iPhone／Android 主畫面）只有一份來源：`frontend/icons/icon.svg`。修改後執行 `corepack pnpm gen:icons`，會重新產生 `frontend/public/` 下的 `favicon.svg`、`apple-touch-icon.png`、`icon-192.png`、`icon-512.png`，再一併提交這些產出檔。
+
 ## 測試
 
 ```bash
