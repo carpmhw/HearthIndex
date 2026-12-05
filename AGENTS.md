@@ -85,7 +85,7 @@ docker compose up -d --build      # 預設埠 8470
 ## 前端約定
 
 - **API 呼叫**：一律 `await unwrap(api.GET('/api/…'))`，失敗會丟 `ApiError`，在事件處理的邊界 `catch` 並顯示 `e.message`／依 `e.field` 標欄位。multipart 上傳（Excel、附件）openapi-fetch 不支援，直接用 `fetch` 並以 `toApiError()` 轉錯誤。
-- **顏色**：只用 `style.css` 的 token（`var(--ink)`、`var(--panel)`…），**`.vue` 樣式裡不可寫死色碼**，否則深色模式會破。需要新顏色時在 `:root` 與 `:root[data-theme='dark']` 各加一個 token。唯一例外是 `App.vue` 給 Naive UI 的 `themeOverrides`（Naive 不讀 CSS 變數）。深色下文字對比需達 WCAG AA（4.5:1）。
+- **顏色**：只用 `style.css` 的 token（`var(--ink)`、`var(--panel)`…），**`.vue` 樣式裡不可寫死色碼**，否則深色模式會破。需要新顏色時在 `:root` 與 `:root[data-theme='dark']` 各加一個 token。唯一例外是 `App.vue` 給 Naive UI 的 `themeOverrides`（Naive 不讀 CSS 變數）。深色下文字對比需達 WCAG AA（4.5:1）。深色配色來自 color-exploration（seed 20261205 的 Palette 7），來源檔、推導值與對比見 `openspec/changes/archive/2026-12-05-refresh-dark-palette/`；深色主色分兩種用途：`--primary`／Naive `primaryColor` 是可當文字的亮青藍，實心主要按鈕另用較暗的青藍配黑字，不要合併。
 - **外觀與偏好**：讀寫走 `preferences.ts`；鍵名與判斷規則必須和 `index.html` 內嵌的防閃爍腳本一致。
 - **IP／MAC 顯示**：用 `AddressTape`（黃色標籤貼紙，私人 MAC 為淡紅），這是介面唯一的裝飾重點，深色下也維持黃底深字。
 - **圖示**：用 `@vicons/ionicons5` 的 Outline 版搭配 `NIcon`。

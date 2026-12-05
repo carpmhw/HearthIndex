@@ -57,37 +57,40 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ink: #e3e8ef;
-  --ink-soft: #9aa6b8;
-  --paper: #141a23;
-  --panel: #1c2430;
-  --line: #2c3746;
-  --brand: #0f1620;
-  --primary: #6ea2e0;
-  --amber: #e0a84a;
-  --amber-soft: #3a2e17;
-  --amber-ink: #f1c27a;
-  --danger: #f0766c;
-  --danger-soft: #3d1f1d;
-  --success: #46b97a;
-  --success-ink: #6fd69e;
-  --orange: #ee9a52;
-  --tape-wash: #353018;
-  --surface-muted: #19202a;
-  --track: #2a3442;
-  --dot-muted: #5c6878;
-  --accent-wash: #22324a;
-  --row-bad: #2e1d1d;
-  --status-anomaly-bg: #4a2422;
-  --status-anomaly-edge: #8a4540;
-  --status-anomaly-ink: #ffc9c3;
-  --status-unregistered-bg: #1e3350;
-  --status-unregistered-edge: #3d5c86;
-  --status-unregistered-ink: #cfe0f7;
-  --diff-added-bg: #1d3626;
-  --diff-added-ink: #8fe0ae;
-  --diff-removed-bg: #3d1f1d;
-  --diff-removed-ink: #ffaaa2;
+  /* 來源：color-exploration seed 20261205 的 Palette 7（靛灰底・青藍主色）；
+     未對應角色的 token 沿用 palette 色相推導，對照與對比見 openspec refresh-dark-palette 的 design.md。
+     --primary 用 palette 的 link 而非 accent：accent 當文字只有 3.3:1，僅用於 App.vue 的實心主要按鈕。 */
+  --ink: #cfddf0;
+  --ink-soft: #a7b3c2;
+  --paper: #1f2237;
+  --panel: #2e3144;
+  --line: #3f435a;
+  --brand: #151829;
+  --primary: #5fd1f7;
+  --amber: #ffb83c;
+  --amber-soft: #453111;
+  --amber-ink: #ffb83c;
+  --danger: #ff6f6b;
+  --danger-soft: #4f2422;
+  --success: #6cce76;
+  --success-ink: #6cce76;
+  --orange: #fc8551;
+  --tape-wash: #3f3813;
+  --surface-muted: #272a3e;
+  --track: #3a3d4e;
+  --dot-muted: #707883;
+  --accent-wash: #154658;
+  --row-bad: #422523;
+  --status-anomaly-bg: #5c2927;
+  --status-anomaly-edge: #9f4c49;
+  --status-anomaly-ink: #ffcfcb;
+  --status-unregistered-bg: #17405f;
+  --status-unregistered-edge: #366e99;
+  --status-unregistered-ink: #c6e2fa;
+  --diff-added-bg: #224024;
+  --diff-added-ink: #a3eda8;
+  --diff-removed-bg: #4f2422;
+  --diff-removed-ink: #ffbab4;
 }
 
 * {

@@ -6,7 +6,7 @@ test.use({ viewport: { width: 360, height: 760 } })
 test('手機寬度下無水平溢出，可由首頁進入待補資料', async ({ page }) => {
   await login(page)
   await expect(page.getByTestId('pending-count')).toBeVisible()
-  for (const url of ['/', '/devices', '/networks', '/device-types', '/devices/1']) {
+  for (const url of ['/', '/devices', '/networks', '/device-types', '/devices/1', '/import']) {
     await page.goto(url)
     await page.waitForLoadState('networkidle')
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)

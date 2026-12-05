@@ -21,35 +21,48 @@ const lightOverrides: GlobalThemeOverrides = {
   },
 }
 
+// 深色值對齊 style.css 的 Palette 7。主色拆兩種用途：primaryColor 也會被 Naive 當成文字色
+// （下拉已選項目、日期、外框按鈕），因此用 link 色 #5fd1f7（卡片上 7.3:1）；
+// 實心主要按鈕才用 palette 的 accent #008cb5，accent 當文字只有 3.3:1，配黑字則有 5.4:1 以上。
 const darkOverrides: GlobalThemeOverrides = {
   common: {
     ...shared,
-    primaryColor: '#6ea2e0',
-    primaryColorHover: '#8ab6ea',
-    primaryColorPressed: '#5289cc',
-    primaryColorSuppl: '#8ab6ea',
-    warningColor: '#e0a84a',
-    errorColor: '#f0766c',
-    textColorBase: '#e3e8ef',
-    borderColor: '#2c3746',
-    bodyColor: '#141a23',
-    cardColor: '#1c2430',
-    modalColor: '#1c2430',
-    popoverColor: '#232d3b',
-    inputColor: '#19202a',
-    tableColor: '#1c2430',
-    tableHeaderColor: '#19202a',
+    primaryColor: '#5fd1f7',
+    primaryColorHover: '#84dfff',
+    primaryColorPressed: '#49bde3',
+    primaryColorSuppl: '#84dfff',
+    warningColor: '#ffb83c',
+    errorColor: '#ff6f6b',
+    textColorBase: '#cfddf0',
+    borderColor: '#3f435a',
+    bodyColor: '#1f2237',
+    cardColor: '#2e3144',
+    modalColor: '#2e3144',
+    popoverColor: '#353749',
+    inputColor: '#272a3e',
+    tableColor: '#2e3144',
+    tableHeaderColor: '#272a3e',
   },
-  // 深色下主色較亮，白字對比只有 2.7:1，改用深色字（6.8:1）以符合 WCAG AA。
   Button: {
-    textColorPrimary: '#0f1620',
-    textColorHoverPrimary: '#0f1620',
-    textColorPressedPrimary: '#0f1620',
-    textColorFocusPrimary: '#0f1620',
-    textColorDisabledPrimary: '#0f1620',
+    colorPrimary: '#008cb5',
+    colorHoverPrimary: '#239ac4',
+    colorPressedPrimary: '#058eb7',
+    colorFocusPrimary: '#239ac4',
+    colorDisabledPrimary: '#008cb5',
+    borderPrimary: '1px solid #008cb5',
+    borderHoverPrimary: '1px solid #239ac4',
+    borderPressedPrimary: '1px solid #058eb7',
+    borderFocusPrimary: '1px solid #239ac4',
+    borderDisabledPrimary: '1px solid #008cb5',
+    textColorPrimary: '#000000',
+    textColorHoverPrimary: '#000000',
+    textColorPressedPrimary: '#000000',
+    textColorFocusPrimary: '#000000',
+    textColorDisabledPrimary: '#000000',
   },
+  // 選取中的按鈕式單選以 primaryColor（#5fd1f7）為底，黑字 12:1。
   Radio: {
-    buttonTextColorActive: '#0f1620',
+    buttonTextColorActive: '#000000',
   },
 }
 
