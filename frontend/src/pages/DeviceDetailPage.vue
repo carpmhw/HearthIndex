@@ -380,7 +380,7 @@ function deleteAssignment(target: Assignment) {
 
 .missing {
   background: var(--amber-soft);
-  color: #7a4f0e;
+  color: var(--amber-ink);
   border-radius: 6px;
   padding: 10px 14px;
 }
@@ -546,7 +546,7 @@ function deleteAssignment(target: Assignment) {
 }
 
 .warn {
-  color: #7a4f0e;
+  color: var(--amber-ink);
   background: var(--amber-soft);
   border-radius: 4px;
   padding: 1px 6px;
@@ -556,7 +556,7 @@ function deleteAssignment(target: Assignment) {
 
 .warn.danger {
   color: var(--danger);
-  background: #fbeceb;
+  background: var(--danger-soft);
   margin: 0;
 }
 

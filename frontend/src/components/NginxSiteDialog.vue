@@ -64,7 +64,7 @@ async function save() {
 </script>
 
 <template>
-  <NModal v-model:show="show" preset="card" :title="site ? '編輯 Nginx 站台' : '新增 Nginx 站台'" class="dialog">
+  <NModal v-model:show="show" preset="card" :title="site ? '編輯 Nginx 站台' : '新增 Nginx 站台'" class="dialog-md">
     <form @submit.prevent="save">
       <NForm label-placement="top">
         <div class="two">
@@ -93,9 +93,6 @@ async function save() {
 </template>
 
 <style scoped>
-.dialog {
-  width: min(560px, calc(100vw - 24px));
-}
 
 .two {
   display: grid;

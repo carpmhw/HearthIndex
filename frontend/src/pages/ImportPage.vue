@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, toApiError, unwrap, type Schemas } from '../api/client'
 import { useCatalog } from '../composables/useCatalog'
+import { useIsMobile } from '../composables/useIsMobile'
 import { PRECISION_LABELS } from '../utils/format'
 
 type Sheet = Schemas['ParsedSheet'] & { typeId: number | null }
@@ -21,6 +22,8 @@ const FIELD_LABELS: Record<string, string> = {
 const fieldOptions = [{ label: '忽略', value: '' }, ...Object.entries(FIELD_LABELS).map(([value, label]) => ({ label, value }))]
 
 const router = useRouter()
+// 四個步驟橫排約需 420px，窄螢幕改直排以免水平溢出
+const isMobile = useIsMobile()
 const message = useMessage()
 const catalog = useCatalog()
 const step = ref(1)
@@ -121,7 +124,7 @@ async function commit() {
     <div class="page-head">
       <h1 class="page-title">匯入 Excel</h1>
     </div>
-    <NSteps :current="step" size="small" class="steps">
+    <NSteps :current="step" size="small" :vertical="isMobile" class="steps">
       <NStep title="上傳檔案" />
       <NStep title="欄位對應" />
       <NStep title="預覽與修正" />
@@ -275,11 +278,11 @@ async function commit() {
 
 .preview th {
   font-weight: 600;
-  background: #f7f9fc;
+  background: var(--surface-muted);
 }
 
 .preview tr.bad {
-  background: #fdf5f4;
+  background: var(--row-bad);
 }
 
 .cell-select {

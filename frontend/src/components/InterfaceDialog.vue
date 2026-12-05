@@ -92,7 +92,7 @@ async function save() {
 </script>
 
 <template>
-  <NModal v-model:show="show" preset="card" :title="interface ? '編輯網卡' : '新增網卡'" class="dialog">
+  <NModal v-model:show="show" preset="card" :title="interface ? '編輯網卡' : '新增網卡'" class="dialog-md">
     <form @submit.prevent="save">
       <NForm label-placement="top">
         <NFormItem label="名稱">
@@ -135,9 +135,6 @@ async function save() {
 </template>
 
 <style scoped>
-.dialog {
-  width: min(520px, calc(100vw - 24px));
-}
 
 .hint {
   margin-bottom: 16px;

@@ -67,7 +67,7 @@ async function save() {
 </script>
 
 <template>
-  <NModal v-model:show="show" preset="card" :title="tunnel ? '編輯 Tunnel' : '新增 Tunnel'" class="dialog">
+  <NModal v-model:show="show" preset="card" :title="tunnel ? '編輯 Tunnel' : '新增 Tunnel'" class="dialog-md">
     <form @submit.prevent="save">
       <NForm label-placement="top">
         <div class="two">
@@ -105,9 +105,6 @@ async function save() {
 </template>
 
 <style scoped>
-.dialog {
-  width: min(600px, calc(100vw - 24px));
-}
 
 .two {
   display: grid;

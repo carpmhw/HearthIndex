@@ -119,7 +119,7 @@ async function save() {
 </script>
 
 <template>
-  <NModal v-model:show="show" preset="card" :title="assignment ? '編輯 IP' : '新增 IP'" class="dialog">
+  <NModal v-model:show="show" preset="card" :title="assignment ? '編輯 IP' : '新增 IP'" class="dialog-sm">
     <form @submit.prevent="save">
       <NForm label-placement="top">
         <NFormItem v-if="needZone" label="分區">
@@ -149,9 +149,6 @@ async function save() {
 </template>
 
 <style scoped>
-.dialog {
-  width: min(480px, calc(100vw - 24px));
-}
 
 .ip-row {
   display: flex;

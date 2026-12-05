@@ -135,7 +135,7 @@ const zoneGroups = computed(() => {
 
 .bar {
   height: 10px;
-  background: #e6eaf0;
+  background: var(--track);
   border-radius: 5px;
   overflow: hidden;
 }

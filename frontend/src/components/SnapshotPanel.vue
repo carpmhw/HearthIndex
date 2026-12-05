@@ -146,7 +146,7 @@ const changes = computed(() => (current.value ? diffLines(previous.value?.conten
 .diff {
   margin: 0;
   padding: 12px;
-  background: #f7f9fc;
+  background: var(--surface-muted);
   border: 1px solid var(--line);
   border-radius: 6px;
   overflow-x: auto;
@@ -155,13 +155,13 @@ const changes = computed(() => (current.value ? diffLines(previous.value?.conten
 }
 
 .added {
-  background: #e3f4e8;
-  color: #1f6b3d;
+  background: var(--diff-added-bg);
+  color: var(--diff-added-ink);
 }
 
 .removed {
-  background: #fbe5e3;
-  color: #9a2a24;
+  background: var(--diff-removed-bg);
+  color: var(--diff-removed-ink);
   text-decoration: line-through;
 }
 </style>

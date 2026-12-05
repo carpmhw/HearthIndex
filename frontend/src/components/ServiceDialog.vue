@@ -79,7 +79,7 @@ async function save() {
 </script>
 
 <template>
-  <NModal v-model:show="show" preset="card" :title="service ? '編輯服務' : '新增服務'" class="dialog">
+  <NModal v-model:show="show" preset="card" :title="service ? '編輯服務' : '新增服務'" class="dialog-md">
     <form @submit.prevent="save">
       <NForm label-placement="top">
         <NFormItem label="名稱" :feedback="feedback('name')" :validation-status="feedback('name') ? 'error' : undefined">
@@ -123,9 +123,6 @@ async function save() {
 </template>
 
 <style scoped>
-.dialog {
-  width: min(560px, calc(100vw - 24px));
-}
 
 .two {
   display: grid;

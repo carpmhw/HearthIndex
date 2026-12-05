@@ -140,7 +140,7 @@ const hostOptions = computed(() => devices.value.map((d) => ({ label: d.name, va
 
 .warn {
   margin: 0;
-  color: #7a4f0e;
+  color: var(--amber-ink);
   background: var(--amber-soft);
   border-radius: 4px;
   padding: 2px 8px;

@@ -92,7 +92,7 @@ async function save() {
 </script>
 
 <template>
-  <NModal v-model:show="show" preset="card" :title="hostname ? '編輯公開網址' : '新增公開網址'" class="dialog">
+  <NModal v-model:show="show" preset="card" :title="hostname ? '編輯公開網址' : '新增公開網址'" class="dialog-md">
     <form @submit.prevent="save">
       <NForm label-placement="top">
         <NFormItem label="公開網址（主機名稱）"><NInput v-model:value="state.hostname" placeholder="home.example.com" :input-props="{ name: 'hostname' }" /></NFormItem>
@@ -120,9 +120,6 @@ async function save() {
 </template>
 
 <style scoped>
-.dialog {
-  width: min(540px, calc(100vw - 24px));
-}
 
 .suggest {
   display: flex;
@@ -131,7 +128,7 @@ async function save() {
   gap: 8px;
   margin: -8px 0 16px;
   padding: 8px 10px;
-  background: #e7eef7;
+  background: var(--accent-wash);
   border-radius: 6px;
   font-size: 0.9rem;
 }

@@ -153,7 +153,7 @@ async function submitAssign() {
       </ul>
     </template>
 
-    <NModal v-model:show="assign.show" preset="card" :title="`配置 ${assign.ip}`" class="dialog">
+    <NModal v-model:show="assign.show" preset="card" :title="`配置 ${assign.ip}`" class="dialog-sm">
       <form @submit.prevent="submitAssign">
         <NForm label-placement="top">
           <NFormItem label="設備">
@@ -204,7 +204,7 @@ async function submitAssign() {
 
 .bar {
   height: 6px;
-  background: #e6eaf0;
+  background: var(--track);
   border-radius: 3px;
   margin: 8px 0 6px;
   overflow: hidden;
@@ -269,7 +269,7 @@ async function submitAssign() {
 
 /* 狀態同時以顏色與文字（用、異、未、空）區分 */
 .s-free {
-  background: #f7f9fc;
+  background: var(--surface-muted);
   border-color: var(--line);
   color: var(--ink-soft);
 }
@@ -277,19 +277,19 @@ async function submitAssign() {
 .s-assigned {
   background: var(--tape);
   border-color: var(--tape-edge);
-  color: #2b2a1f;
+  color: var(--tape-ink);
 }
 
 .s-anomaly {
-  background: #f4d3d0;
-  border-color: #d99a94;
-  color: #7a1f1a;
+  background: var(--status-anomaly-bg);
+  border-color: var(--status-anomaly-edge);
+  color: var(--status-anomaly-ink);
 }
 
 .s-unregistered {
-  background: #dfe8f5;
-  border-color: #a9bfdd;
-  color: #1f3a5c;
+  background: var(--status-unregistered-bg);
+  border-color: var(--status-unregistered-edge);
+  color: var(--status-unregistered-ink);
 }
 
 .list {
@@ -329,9 +329,6 @@ async function submitAssign() {
   color: var(--ink-soft);
 }
 
-.dialog {
-  width: min(440px, calc(100vw - 24px));
-}
 
 .error {
   color: var(--danger);

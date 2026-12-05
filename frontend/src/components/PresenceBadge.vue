@@ -25,15 +25,15 @@ defineProps<{ state: string }>()
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #b8c0cc;
+  background: var(--dot-muted);
 }
 
 .presence--online {
-  color: #1f7a4d;
+  color: var(--success-ink);
 }
 
 .presence--online .dot {
-  background: #2e9e63;
+  background: var(--success);
 }
 
 .presence--offline {

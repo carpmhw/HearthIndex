@@ -7,6 +7,21 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#1f3a5c" />
+    <script>
+      // 在繪製前套用外觀，避免深色使用者先看到淺色畫面。
+      // 鍵名與規則必須與 src/preferences.ts 一致（hearthindex.appearance：light／system／dark，預設 system）。
+      ;(function () {
+        var saved = null
+        try {
+          saved = window.localStorage.getItem('hearthindex.appearance')
+        } catch (e) {}
+        var dark = saved === 'dark' || (saved !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        var theme = dark ? 'dark' : 'light'
+        document.documentElement.dataset.theme = theme
+        document.documentElement.style.colorScheme = theme
+        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#151829' : '#1f3a5c')
+      })()
+    </script>
     <title>HearthIndex</title>
   </head>
   <body>
