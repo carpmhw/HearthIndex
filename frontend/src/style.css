@@ -1,5 +1,8 @@
-/* 設計 token：冷色石板藍為主色，琥珀標示待處理；IP／MAC 以「標籤機貼紙」呈現，是介面唯一的裝飾重點。 */
+/* 設計 token：冷色石板藍為主色，琥珀標示待處理；IP／MAC 以「標籤機貼紙」呈現，是介面唯一的裝飾重點。
+   淺色定義在 :root，深色以 :root[data-theme='dark'] 覆寫；元件只引用 token，不寫死顏色。
+   data-theme 由 index.html 的內嵌腳本在繪製前設定，之後由 preferences 維護。 */
 :root {
+  color-scheme: light;
   --ink: #1d2433;
   --ink-soft: #5a6478;
   --paper: #f3f5f8;
@@ -9,11 +12,38 @@
   --primary: #2b5f9e;
   --amber: #b7791f;
   --amber-soft: #fdf3dc;
+  --amber-ink: #7a4f0e;
   --danger: #b4332c;
+  --danger-soft: #fbeceb;
+  --success: #2e9e63;
+  --success-ink: #1f7a4d;
+  --orange: #e2832d;
   --tape: #f6e27a;
   --tape-edge: #e2c94a;
+  --tape-ink: #2b2a1f;
   --tape-private: #f4d3d0;
   --tape-private-edge: #dba7a2;
+  --tape-wash: #fffbe6;
+  --surface-muted: #f7f9fc;
+  --track: #e6eaf0;
+  --dot-muted: #b8c0cc;
+  --accent-wash: #e7eef7;
+  --row-bad: #fdf5f4;
+  --status-anomaly-bg: #f4d3d0;
+  --status-anomaly-edge: #d99a94;
+  --status-anomaly-ink: #7a1f1a;
+  --status-unregistered-bg: #dfe8f5;
+  --status-unregistered-edge: #a9bfdd;
+  --status-unregistered-ink: #1f3a5c;
+  --diff-added-bg: #e3f4e8;
+  --diff-added-ink: #1f6b3d;
+  --diff-removed-bg: #fbe5e3;
+  --diff-removed-ink: #9a2a24;
+  /* 側欄與頂列永遠是深底，文字用固定的淺色 */
+  --nav-ink: #e8eef6;
+  --nav-ink-soft: #a8b8cc;
+  --nav-hover: rgb(255 255 255 / 0.08);
+  --nav-active: rgb(255 255 255 / 0.16);
   --font-sans: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
   --font-mono: ui-monospace, 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
 
@@ -23,6 +53,41 @@
   font-size: 15px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #e3e8ef;
+  --ink-soft: #9aa6b8;
+  --paper: #141a23;
+  --panel: #1c2430;
+  --line: #2c3746;
+  --brand: #0f1620;
+  --primary: #6ea2e0;
+  --amber: #e0a84a;
+  --amber-soft: #3a2e17;
+  --amber-ink: #f1c27a;
+  --danger: #f0766c;
+  --danger-soft: #3d1f1d;
+  --success: #46b97a;
+  --success-ink: #6fd69e;
+  --orange: #ee9a52;
+  --tape-wash: #353018;
+  --surface-muted: #19202a;
+  --track: #2a3442;
+  --dot-muted: #5c6878;
+  --accent-wash: #22324a;
+  --row-bad: #2e1d1d;
+  --status-anomaly-bg: #4a2422;
+  --status-anomaly-edge: #8a4540;
+  --status-anomaly-ink: #ffc9c3;
+  --status-unregistered-bg: #1e3350;
+  --status-unregistered-edge: #3d5c86;
+  --status-unregistered-ink: #cfe0f7;
+  --diff-added-bg: #1d3626;
+  --diff-added-ink: #8fe0ae;
+  --diff-removed-bg: #3d1f1d;
+  --diff-removed-ink: #ffaaa2;
 }
 
 * {
@@ -84,6 +149,20 @@ h3 {
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 18px 20px;
+}
+
+/* 對話框寬度：Naive 的 NModal 會被移到 body 底下，元件的 scoped 樣式套不到，因此放在全域樣式。
+   小：簡短表單；中：一般表單；大：類型欄位編輯器。窄螢幕左右各留 12px。 */
+.dialog-sm {
+  width: min(460px, calc(100vw - 24px));
+}
+
+.dialog-md {
+  width: min(600px, calc(100vw - 24px));
+}
+
+.dialog-lg {
+  width: min(860px, calc(100vw - 24px));
 }
 
 .stack {

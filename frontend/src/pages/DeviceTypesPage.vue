@@ -261,13 +261,7 @@ function deleteType(t: DeviceType) {
   margin-left: auto;
 }
 
-.dialog-sm {
-  width: min(420px, calc(100vw - 24px));
-}
 
-.dialog-lg {
-  width: min(860px, calc(100vw - 24px));
-}
 
 .type-grid {
   display: grid;

@@ -61,6 +61,40 @@ function onNodeClick(event: NodeMouseEvent) {
   border-radius: 8px;
 }
 
+/* Vue Flow 內建樣式是淺色寫死的，以 token 覆寫連線、標籤、連接點與縮放按鈕，讓深色模式也清楚 */
+.graph :deep(.vue-flow__edge-path) {
+  stroke: var(--ink-soft);
+}
+
+.graph :deep(.vue-flow__edge-textbg) {
+  fill: var(--panel);
+}
+
+.graph :deep(.vue-flow__edge-text) {
+  fill: var(--ink);
+}
+
+.graph :deep(.vue-flow__handle) {
+  background: var(--ink-soft);
+  border-color: var(--panel);
+}
+
+.graph :deep(.vue-flow__controls) {
+  box-shadow: none;
+  border: 1px solid var(--line);
+}
+
+.graph :deep(.vue-flow__controls-button) {
+  background: var(--panel);
+  border-bottom-color: var(--line);
+  color: var(--ink);
+  fill: var(--ink);
+}
+
+.graph :deep(.vue-flow__controls-button:hover) {
+  background: var(--surface-muted);
+}
+
 .node {
   width: 190px;
   min-height: 56px;
@@ -68,9 +102,10 @@ function onNodeClick(event: NodeMouseEvent) {
   display: flex;
   flex-direction: column;
   justify-content: center;
+  color: var(--ink);
   background: var(--panel);
   border: 1px solid var(--line);
-  border-left: 4px solid #9aa6b8;
+  border-left: 4px solid var(--ink-soft);
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.85rem;
@@ -104,20 +139,20 @@ function onNodeClick(event: NodeMouseEvent) {
 }
 
 .k-service {
-  border-left-color: #2e9e63;
+  border-left-color: var(--success);
 }
 
 .k-nginx_site {
-  border-left-color: #b7791f;
+  border-left-color: var(--amber);
 }
 
 .k-tunnel {
-  border-left-color: #e2832d;
+  border-left-color: var(--orange);
 }
 
 .k-hostname,
 .k-url {
   border-left-color: var(--tape-edge);
-  background: #fffbe6;
+  background: var(--tape-wash);
 }
 </style>

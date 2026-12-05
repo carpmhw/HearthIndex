@@ -275,11 +275,11 @@ async function commit() {
 
 .preview th {
   font-weight: 600;
-  background: #f7f9fc;
+  background: var(--surface-muted);
 }
 
 .preview tr.bad {
-  background: #fdf5f4;
+  background: var(--row-bad);
 }
 
 .cell-select {

@@ -208,7 +208,7 @@ async function saveSettings() {
       <div class="actions"><NButton @click="saveSettings">儲存提醒設定</NButton></div>
     </section>
 
-    <NModal v-model:show="form.show" preset="card" :title="form.id ? '編輯到期項目' : '新增到期項目'" class="dialog">
+    <NModal v-model:show="form.show" preset="card" :title="form.id ? '編輯到期項目' : '新增到期項目'" class="dialog-md">
       <form @submit.prevent="save">
         <NForm label-placement="top">
           <NFormItem label="名稱"><NInput v-model:value="form.name" placeholder="例：example.com" :input-props="{ name: 'renewal-name' }" /></NFormItem>
@@ -311,9 +311,6 @@ async function saveSettings() {
   width: 100%;
 }
 
-.dialog {
-  width: min(520px, calc(100vw - 24px));
-}
 
 .error {
   color: var(--danger);

@@ -1,53 +1,92 @@
 <script setup lang="ts">
-import { NButton, NDrawer, NDrawerContent, useMessage } from 'naive-ui'
-import { ref, watch } from 'vue'
+import {
+  AppsOutline,
+  CalendarOutline,
+  ChevronBackOutline,
+  ChevronForwardOutline,
+  CloudOutline,
+  CloudUploadOutline,
+  ContrastOutline,
+  CubeOutline,
+  DownloadOutline,
+  GitNetworkOutline,
+  GridOutline,
+  HardwareChipOutline,
+  HelpCircleOutline,
+  HomeOutline,
+  LogOutOutline,
+  MoonOutline,
+  NotificationsOutline,
+  PricetagsOutline,
+  RadioOutline,
+  SunnyOutline,
+  SwapHorizontalOutline,
+} from '@vicons/ionicons5'
+import { NButton, NDrawer, NDrawerContent, NIcon, NTooltip, useMessage } from 'naive-ui'
+import { computed, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AppearanceSwitch from '../components/AppearanceSwitch.vue'
 import { useIsMobile } from '../composables/useIsMobile'
+import { preferences } from '../preferences'
 import { logout, session } from '../session'
 
-// 導覽依用途分組；項目變多後分組比一長串連結容易找。
-const NAV_GROUPS = [
-  { title: '總覽', items: [{ to: '/', label: '首頁', exact: true }, { to: '/graphs', label: '關聯圖' }] },
+type NavItem = { to: string; label: string; icon: Component; exact?: boolean }
+
+// 導覽依用途分組；每項都有圖示，展開與收合時用同一套視覺。
+const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: '總覽',
+    items: [
+      { to: '/', label: '首頁', icon: HomeOutline, exact: true },
+      { to: '/graphs', label: '關聯圖', icon: GitNetworkOutline },
+    ],
+  },
   {
     title: '設備',
     items: [
-      { to: '/devices', label: '設備' },
-      { to: '/discovered', label: '待確認設備' },
-      { to: '/renewals', label: '到期項目' },
+      { to: '/devices', label: '設備', icon: HardwareChipOutline },
+      { to: '/discovered', label: '待確認設備', icon: HelpCircleOutline },
+      { to: '/renewals', label: '到期項目', icon: CalendarOutline },
     ],
   },
   {
     title: '網路',
     items: [
-      { to: '/networks', label: '網段與分區' },
-      { to: '/ip-overview', label: 'IP 總覽' },
-      { to: '/scan', label: '掃描' },
+      { to: '/networks', label: '網段與分區', icon: GridOutline },
+      { to: '/ip-overview', label: 'IP 總覽', icon: AppsOutline },
+      { to: '/scan', label: '掃描', icon: RadioOutline },
     ],
   },
   {
     title: '服務',
     items: [
-      { to: '/services', label: '服務' },
-      { to: '/nginx-sites', label: 'Nginx 站台' },
-      { to: '/tunnels', label: 'Cloudflare Tunnel' },
+      { to: '/services', label: '服務', icon: CubeOutline },
+      { to: '/nginx-sites', label: 'Nginx 站台', icon: SwapHorizontalOutline },
+      { to: '/tunnels', label: 'Cloudflare Tunnel', icon: CloudOutline },
     ],
   },
   {
     title: '系統',
     items: [
-      { to: '/notifications', label: '通知' },
-      { to: '/device-types', label: '設備類型' },
-      { to: '/import', label: '匯入 Excel' },
-      { to: '/export', label: '匯出備份' },
+      { to: '/notifications', label: '通知', icon: NotificationsOutline },
+      { to: '/device-types', label: '設備類型', icon: PricetagsOutline },
+      { to: '/import', label: '匯入 Excel', icon: CloudUploadOutline },
+      { to: '/export', label: '匯出備份', icon: DownloadOutline },
     ],
   },
 ]
+
+const APPEARANCE_LABELS = { light: '淺色', system: '跟隨系統', dark: '深色' } as const
+const APPEARANCE_ICONS = { light: SunnyOutline, system: ContrastOutline, dark: MoonOutline } as const
 
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
 const isMobile = useIsMobile()
 const drawerOpen = ref(false)
+const collapsed = computed(() => preferences.sidebar.value === 'collapsed')
+// 收合時目前顯示名稱提示的項目；滑鼠移入或鍵盤聚焦都會顯示，因此用手動控制而非 Naive 的單一觸發方式。
+const tip = ref<string | null>(null)
 
 // 換頁後自動收起手機選單。
 watch(() => route.fullPath, () => {
@@ -57,6 +96,10 @@ watch(() => route.fullPath, () => {
 // 判斷導覽項目是否為目前頁面；首頁需完全相符，其他以前綴判斷（設備詳細頁也算在「設備」）。
 function isActive(item: { to: string; exact?: boolean }): boolean {
   return item.exact ? route.path === item.to : route.path.startsWith(item.to)
+}
+
+function toggleSidebar() {
+  preferences.setSidebar(collapsed.value ? 'expanded' : 'collapsed')
 }
 
 // 登出後回登入頁。
@@ -72,7 +115,7 @@ async function onLogout() {
 </script>
 
 <template>
-  <div class="shell">
+  <div class="shell" :class="{ 'is-collapsed': collapsed && !isMobile }">
     <header v-if="isMobile" class="topbar">
       <button class="menu-button" aria-label="開啟選單" @click="drawerOpen = true">
         <span /><span /><span />
@@ -80,19 +123,85 @@ async function onLogout() {
       <RouterLink to="/" class="wordmark">HearthIndex</RouterLink>
     </header>
 
-    <aside v-else class="sidebar">
-      <RouterLink to="/" class="wordmark">HearthIndex</RouterLink>
+    <aside v-else class="sidebar" data-testid="sidebar">
+      <RouterLink to="/" class="wordmark" aria-label="HearthIndex 首頁">
+        <img src="/favicon.svg" alt="" class="logo" />
+        <span v-if="!collapsed">HearthIndex</span>
+      </RouterLink>
+
       <nav class="nav" aria-label="主選單">
-        <div v-for="group in NAV_GROUPS" :key="group.title" class="nav-group">
-          <div class="nav-title">{{ group.title }}</div>
-          <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link" :class="{ active: isActive(item) }">
+        <div v-for="(group, index) in NAV_GROUPS" :key="group.title" class="nav-group">
+          <hr v-if="collapsed && index > 0" class="nav-divider" />
+          <div v-else-if="!collapsed" class="nav-title">{{ group.title }}</div>
+          <NTooltip
+            v-for="item in group.items"
+            :key="item.to"
+            placement="right"
+            trigger="manual"
+            :show="collapsed && tip === item.to"
+          >
+            <template #trigger>
+              <RouterLink
+                :to="item.to"
+                class="nav-link"
+                :class="{ active: isActive(item) }"
+                :aria-label="collapsed ? item.label : undefined"
+                :aria-current="isActive(item) ? 'page' : undefined"
+                @mouseenter="tip = item.to"
+                @mouseleave="tip = null"
+                @focus="tip = item.to"
+                @blur="tip = null"
+              >
+                <NIcon :component="item.icon" :size="18" class="nav-icon" />
+                <span v-if="!collapsed">{{ item.label }}</span>
+              </RouterLink>
+            </template>
             {{ item.label }}
-          </RouterLink>
+          </NTooltip>
         </div>
       </nav>
-      <div class="account">
-        <span class="muted">{{ session.username }}</span>
-        <NButton size="small" quaternary @click="onLogout">登出</NButton>
+
+      <div class="footer">
+        <template v-if="!collapsed">
+          <div class="account">
+            <span class="username">{{ session.username }}</span>
+            <NButton size="small" quaternary class="nav-button" @click="onLogout">登出</NButton>
+          </div>
+          <AppearanceSwitch tone="nav" />
+        </template>
+        <template v-else>
+          <NTooltip placement="right">
+            <template #trigger>
+              <button type="button" class="icon-button" aria-label="登出" @click="onLogout">
+                <NIcon :component="LogOutOutline" :size="18" />
+              </button>
+            </template>
+            登出（{{ session.username }}）
+          </NTooltip>
+          <NTooltip placement="right">
+            <template #trigger>
+              <button
+                type="button"
+                class="icon-button"
+                :aria-label="`外觀：${APPEARANCE_LABELS[preferences.appearance.value]}`"
+                @click="preferences.cycleAppearance()"
+              >
+                <NIcon :component="APPEARANCE_ICONS[preferences.appearance.value]" :size="18" />
+              </button>
+            </template>
+            外觀：{{ APPEARANCE_LABELS[preferences.appearance.value] }}（點擊切換）
+          </NTooltip>
+        </template>
+        <button
+          type="button"
+          class="icon-button collapse-button"
+          :aria-label="collapsed ? '展開側欄' : '收合側欄'"
+          :aria-expanded="!collapsed"
+          @click="toggleSidebar"
+        >
+          <NIcon :component="collapsed ? ChevronForwardOutline : ChevronBackOutline" :size="16" />
+          <span v-if="!collapsed">收合</span>
+        </button>
       </div>
     </aside>
 
@@ -101,15 +210,26 @@ async function onLogout() {
         <nav class="nav drawer-nav" aria-label="主選單">
           <div v-for="group in NAV_GROUPS" :key="group.title" class="nav-group">
             <div class="nav-title">{{ group.title }}</div>
-            <RouterLink v-for="item in group.items" :key="item.to" :to="item.to" class="nav-link" :class="{ active: isActive(item) }">
-              {{ item.label }}
+            <RouterLink
+              v-for="item in group.items"
+              :key="item.to"
+              :to="item.to"
+              class="nav-link"
+              :class="{ active: isActive(item) }"
+              :aria-current="isActive(item) ? 'page' : undefined"
+            >
+              <NIcon :component="item.icon" :size="18" class="nav-icon" />
+              <span>{{ item.label }}</span>
             </RouterLink>
           </div>
         </nav>
         <template #footer>
-          <div class="account drawer-account">
-            <span class="muted">{{ session.username }}</span>
-            <NButton size="small" @click="onLogout">登出</NButton>
+          <div class="drawer-footer">
+            <AppearanceSwitch tone="panel" />
+            <div class="drawer-account">
+              <span class="muted">{{ session.username }}</span>
+              <NButton size="small" @click="onLogout">登出</NButton>
+            </div>
           </div>
         </template>
       </NDrawerContent>
@@ -126,6 +246,11 @@ async function onLogout() {
   min-height: 100vh;
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
+  transition: grid-template-columns 0.18s ease;
+}
+
+.shell.is-collapsed {
+  grid-template-columns: 56px minmax(0, 1fr);
 }
 
 .sidebar {
@@ -134,29 +259,50 @@ async function onLogout() {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 20px 14px;
+  gap: 16px;
+  padding: 18px 12px 14px;
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--brand);
-  color: #e8eef6;
+  color: var(--nav-ink);
+}
+
+.is-collapsed .sidebar {
+  padding: 18px 8px 14px;
+  align-items: center;
 }
 
 .wordmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-weight: 700;
-  font-size: 1.15rem;
+  font-size: 1.1rem;
   letter-spacing: 0.02em;
   color: inherit;
-  padding: 0 10px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.is-collapsed .wordmark {
+  padding: 0;
 }
 
 .wordmark:hover {
   text-decoration: none;
 }
 
+.logo {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
 .nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  width: 100%;
 }
 
 .nav-group + .nav-group {
@@ -166,50 +312,114 @@ async function onLogout() {
 .nav-title {
   padding: 0 10px 2px;
   font-size: 0.78rem;
-  color: #93a6bf;
+  color: var(--nav-ink-soft);
 }
 
-.drawer-nav .nav-title {
-  color: var(--ink-soft);
+/* 收合時分組標題改為細分隔線 */
+.nav-divider {
+  border: 0;
+  border-top: 1px solid var(--nav-hover);
+  margin: 0 6px 8px;
 }
 
 .nav-link {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 6px 10px;
   border-radius: 6px;
   color: inherit;
+  white-space: nowrap;
+}
+
+.is-collapsed .nav-link {
+  justify-content: center;
+  padding: 8px 0;
+}
+
+.nav-icon {
+  flex: none;
+  opacity: 0.9;
 }
 
 .nav-link:hover {
   text-decoration: none;
-  background: rgb(255 255 255 / 0.08);
+  background: var(--nav-hover);
 }
 
 .nav-link.active {
-  background: rgb(255 255 255 / 0.16);
+  background: var(--nav-active);
   font-weight: 600;
 }
 
-.sidebar .account {
+.footer {
   margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.is-collapsed .footer {
+  align-items: center;
+}
+
+.account {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 10px;
+  padding: 0 8px;
 }
 
-.sidebar .account .muted {
-  color: #b5c3d6;
+.username {
+  color: var(--nav-ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.sidebar :deep(.n-button) {
-  color: #e8eef6;
+.sidebar :deep(.nav-button) {
+  color: var(--nav-ink);
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 36px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-ink-soft);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  background: var(--nav-hover);
+  color: var(--nav-ink);
+}
+
+.collapse-button {
+  align-self: flex-start;
+}
+
+.is-collapsed .collapse-button {
+  align-self: center;
 }
 
 .content {
   padding: 28px 32px 48px;
   max-width: 1240px;
   width: 100%;
+}
+
+/* 收合後騰出的寬度給內容區使用 */
+.is-collapsed .content {
+  max-width: 1404px;
 }
 
 .topbar {
@@ -222,7 +432,7 @@ async function onLogout() {
   height: 52px;
   padding: 0 8px;
   background: var(--brand);
-  color: #e8eef6;
+  color: var(--nav-ink);
 }
 
 .menu-button {
@@ -240,24 +450,34 @@ async function onLogout() {
   display: block;
   width: 20px;
   height: 2px;
-  background: #e8eef6;
+  background: var(--nav-ink);
 }
 
-/* 抽屜內的導覽沿用淺色底 */
+/* 抽屜內的導覽沿用一般面板配色 */
+.drawer-nav .nav-title {
+  color: var(--ink-soft);
+}
+
 .drawer-nav .nav-link {
   color: var(--ink);
 }
 
 .drawer-nav .nav-link:hover,
 .drawer-nav .nav-link.active {
-  background: #e7eef7;
+  background: var(--accent-wash);
+}
+
+.drawer-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
 }
 
 .drawer-account {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
 }
 
 @media (max-width: 767px) {

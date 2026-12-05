@@ -15,7 +15,7 @@ defineProps<{ value: string; private?: boolean; title?: string }>()
   font-family: var(--font-mono);
   font-size: 0.85rem;
   letter-spacing: 0.02em;
-  color: #2b2a1f;
+  color: var(--tape-ink);
   background: var(--tape);
   border: 1px solid var(--tape-edge);
   border-radius: 2px;

@@ -154,7 +154,7 @@ async function submitBind() {
       </li>
     </ul>
 
-    <NModal v-model:show="register.show" preset="card" title="登記為新設備" class="dialog">
+    <NModal v-model:show="register.show" preset="card" title="登記為新設備" class="dialog-sm">
       <form @submit.prevent="submitRegister">
         <p v-if="register.host" class="addresses">
           <AddressTape :value="register.host.mac" :private="register.host.is_private_mac" />
@@ -173,7 +173,7 @@ async function submitBind() {
       </form>
     </NModal>
 
-    <NModal v-model:show="bind.show" preset="card" title="綁到既有設備" class="dialog">
+    <NModal v-model:show="bind.show" preset="card" title="綁到既有設備" class="dialog-sm">
       <form @submit.prevent="submitBind">
         <NForm label-placement="top">
           <NFormItem label="設備">
@@ -239,7 +239,7 @@ async function submitBind() {
 
 .warn {
   margin: 0;
-  color: #7a4f0e;
+  color: var(--amber-ink);
   background: var(--amber-soft);
   border-radius: 4px;
   padding: 4px 8px;
@@ -257,9 +257,6 @@ async function submitBind() {
   gap: 6px;
 }
 
-.dialog {
-  width: min(460px, calc(100vw - 24px));
-}
 
 .actions {
   display: flex;

@@ -148,7 +148,7 @@ function deleteZone(z: Zone) {
       </ul>
     </section>
 
-    <NModal v-model:show="networkForm.show" preset="card" :title="networkForm.id ? '編輯網段' : '新增網段'" class="dialog">
+    <NModal v-model:show="networkForm.show" preset="card" :title="networkForm.id ? '編輯網段' : '新增網段'" class="dialog-sm">
       <form @submit.prevent="saveNetwork">
         <NForm label-placement="top">
           <NFormItem label="名稱"><NInput v-model:value="networkForm.name" /></NFormItem>
@@ -160,7 +160,7 @@ function deleteZone(z: Zone) {
       </form>
     </NModal>
 
-    <NModal v-model:show="zoneForm.show" preset="card" :title="zoneForm.id ? '編輯分區' : '新增分區'" class="dialog">
+    <NModal v-model:show="zoneForm.show" preset="card" :title="zoneForm.id ? '編輯分區' : '新增分區'" class="dialog-sm">
       <form @submit.prevent="saveZone">
         <NForm label-placement="top">
           <NFormItem label="名稱"><NInput v-model:value="zoneForm.name" placeholder="例：IoT" /></NFormItem>
@@ -241,9 +241,6 @@ function deleteZone(z: Zone) {
   align-items: center;
 }
 
-.dialog {
-  width: min(480px, calc(100vw - 24px));
-}
 
 .range-row {
   display: grid;
