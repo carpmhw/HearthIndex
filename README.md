@@ -96,6 +96,12 @@ Telegram 憑證只從環境變數讀取，不會寫入資料庫，也不會出�
 - **只能掃到同一個區網**：其他網段、遠端網路與 VPS 都掃不到，VPS 的在線狀態會顯示「未知」。
 - **需要 `network_mode: host` 與 `NET_RAW`**：`docker-compose.yml` 已設定好，不使用 privileged；容器以非 root 使用者執行。
 - **固定單一 worker**：掃描、每日到期檢查與通知發送都在應用程式內排程，映像已固定 `--workers 1`。
+- **資料目錄必須能被 uid 10001 寫入**：容器以使用者 `hearth`（uid 10001）執行。`docker-compose.yml` 的具名 volume `hearthindex-data` 會自動沿用正確的擁有者，不需設定。若改成 bind mount 主機資料夾（例如 `./data:/data`，或在 Portainer stack 指定主機路徑），要先把資料夾交給 uid 10001，否則容器會啟動失敗並顯示「資料目錄 /data 無法寫入」：
+
+  ```bash
+  mkdir -p ./data
+  sudo chown -R 10001:10001 ./data
+  ```
 
 > [!WARNING]
 > 不要把 uvicorn 改成多個 worker，否則會重複掃描、重複發送通知。
