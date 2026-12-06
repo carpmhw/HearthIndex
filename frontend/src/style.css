@@ -44,6 +44,7 @@
   --nav-ink-soft: #a8b8cc;
   --nav-hover: rgb(255 255 255 / 0.08);
   --nav-active: rgb(255 255 255 / 0.16);
+  --nav-scrollbar: rgb(255 255 255 / 0.24);
   --font-sans: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
   --font-mono: ui-monospace, 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
 

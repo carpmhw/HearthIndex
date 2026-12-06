@@ -263,6 +263,9 @@ async function onLogout() {
   padding: 18px 12px 14px;
   overflow-x: hidden;
   overflow-y: auto;
+  /* 視窗不夠高時才會出現捲軸；系統預設的淺灰粗捲軸在深色側欄上很突兀 */
+  scrollbar-width: thin;
+  scrollbar-color: var(--nav-scrollbar) transparent;
   background: var(--brand);
   color: var(--nav-ink);
 }
@@ -411,10 +414,12 @@ async function onLogout() {
   align-self: center;
 }
 
+/* 限寬以免寬螢幕上表格與篩選列拉得太開；超出上限時在側欄右側置中，左右留白相同 */
 .content {
   padding: 28px 32px 48px;
   max-width: 1240px;
   width: 100%;
+  margin-inline: auto;
 }
 
 /* 收合後騰出的寬度給內容區使用 */
