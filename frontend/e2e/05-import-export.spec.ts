@@ -19,6 +19,11 @@ test('匯入 Excel：指定類型後匯入', async ({ page }) => {
   // 04-network 測試的手機已取得 .50，與檔案中手機 A 的保留 IP 衝突
   await expect(table).toContainText('IP 已存在：測試手機')
   await expect(page.getByText('將匯入 6 列、略過 2 列')).toBeVisible()
+  // 購買日依精確度只顯示到確定的程度，不顯示補上的日期與「（日）」這類容易誤讀為星期的標籤
+  await expect(table).toContainText('2023 年 3 月 5 日')
+  await expect(table).toContainText('2022 年 8 月')
+  await expect(table).not.toContainText('（日）')
+  await expect(table).not.toContainText('2022-08-01')
   await page.getByRole('button', { name: '確認匯入' }).click()
   await expect(page.getByTestId('import-result')).toContainText('已匯入 6、略過 2')
 
