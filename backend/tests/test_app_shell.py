@@ -1,3 +1,10 @@
+import os
+
+import pytest
+
+from app.main import create_app
+
+
 def test_health_returns_ok_without_business_data(anon_client):
     response = anon_client.get("/api/health")
     assert response.status_code == 200
@@ -29,3 +36,20 @@ def test_static_manifest_has_manifest_content_type(anon_client, app_settings):
     assert manifest.headers["content-type"].startswith("application/manifest+json")
     icon = anon_client.get("/apple-touch-icon.png")
     assert icon.headers["content-type"] == "image/png"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 不受檔案權限限制")
+def test_unwritable_data_dir_fails_with_actionable_message(app_settings, tmp_path):
+    data_dir = tmp_path / "readonly-data"
+    data_dir.mkdir()
+    data_dir.chmod(0o555)
+    settings = app_settings.model_copy(update={"database_path": data_dir / "hearthindex.db"})
+    try:
+        with pytest.raises(RuntimeError) as excinfo:
+            create_app(settings)
+    finally:
+        data_dir.chmod(0o755)
+    message = str(excinfo.value)
+    assert str(data_dir) in message
+    assert f"uid {os.getuid()}" in message
+    assert "chown" in message

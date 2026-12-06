@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -42,8 +43,20 @@ class Base(DeclarativeBase):
 
 
 # 建立 SQLite 引擎並在每條連線開啟外鍵與 WAL；SQLite 預設不檢查外鍵，RESTRICT／CASCADE 全靠這個 pragma。
+# 先確認資料目錄可寫：容器以非 root 執行，bind mount 的主機資料夾常屬於別的使用者，
+# 否則 SQLite 只會在遷移時丟出看不出原因的「unable to open database file」。
+# WAL 需要在同目錄建立 -wal／-shm 檔，所以檢查目錄而不只是資料檔。
 def make_engine(database_path: Path) -> Engine:
-    database_path.parent.mkdir(parents=True, exist_ok=True)
+    data_dir = database_path.parent
+    data_dir.mkdir(parents=True, exist_ok=True)
+    if not os.access(data_dir, os.W_OK) or (
+        database_path.exists() and not os.access(database_path, os.W_OK)
+    ):
+        raise RuntimeError(
+            f"資料目錄 {data_dir} 無法寫入：目前以 uid {os.getuid()} 執行。"
+            f"若以 bind mount 掛載主機資料夾，請在主機執行 sudo chown -R {os.getuid()}:{os.getuid()} <主機資料夾>，"
+            "或改用 docker-compose.yml 的具名 volume。"
+        )
     engine = create_engine(f"sqlite:///{database_path}", connect_args={"check_same_thread": False})
 
     @event.listens_for(engine, "connect")
