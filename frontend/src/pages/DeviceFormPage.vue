@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
-  NAutoComplete,
   NButton,
+  NCheckbox,
   NDatePicker,
   NForm,
   NFormItem,
@@ -20,6 +20,7 @@ import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import { useCatalog } from '../composables/useCatalog'
 import {
   CONFIDENCE_LABELS,
+  POWER_SUPPLY_LABELS,
   PRECISION_LABELS,
   STATUS_LABELS,
   isoDateToTimestamp,
@@ -40,11 +41,15 @@ const saving = ref(false)
 const fieldError = ref<{ field: string | null; message: string } | null>(null)
 const allDevices = ref<Schemas['DeviceOut'][]>([])
 const locations = ref<string[]>([])
+// 「顯示全部」只是這次填表的切換，不記成偏好
+const showAllParents = ref(false)
+const showAllPower = ref(false)
 
 const form = reactive({
   name: '',
   type_id: null as number | null,
   installed_in_id: null as number | null,
+  power_supply: 'unknown' as DeviceIn['power_supply'],
   power_source_id: null as number | null,
   model: '',
   serial_number: '',
@@ -74,6 +79,7 @@ onMounted(async () => {
       name: d.name,
       type_id: d.type_id,
       installed_in_id: d.installed_in?.id ?? null,
+      power_supply: d.power_supply,
       power_source_id: d.power_source?.id ?? null,
       model: d.model ?? '',
       serial_number: d.serial_number ?? '',
@@ -94,15 +100,32 @@ onMounted(async () => {
 
 const definitions = computed<FieldDefinition[]>(() => catalog.typeById(form.type_id)?.field_definitions ?? [])
 
-// 安裝於／供電來源的候選設備（排除自己）；供電來源把 UPS 排在前面。
-const parentOptions = computed(() =>
-  allDevices.value.filter((d) => d.id !== props.id).map((d) => ({ label: `${d.name}（${d.type_name}）`, value: d.id })),
-)
+// 把候選設備轉成選項；目前已選的設備即使被篩掉也補回，避免選單只顯示原始 id。
+function deviceOptions(candidates: Schemas['DeviceOut'][], currentId: number | null) {
+  const others = allDevices.value.filter((d) => d.id !== props.id)
+  const current = others.find((d) => d.id === currentId)
+  const list = current && !candidates.includes(current) ? [current, ...candidates] : candidates
+  return list.map((d) => ({ label: `${d.name}（${d.type_name}）`, value: d.id }))
+}
+
+// 安裝於：預設只列可安裝其他設備的類型（主機放元件、跑虛擬機），少見組合用「顯示全部」。
+const parentOptions = computed(() => {
+  const others = allDevices.value.filter((d) => d.id !== props.id)
+  const candidates = showAllParents.value ? others : others.filter((d) => catalog.typeById(d.type_id)?.can_host)
+  return deviceOptions(candidates, form.installed_in_id)
+})
+
+// 供電設備：只有供電方式為 UPS 時才用，預設只列 UPS 類型（與到期提醒同樣以類型名稱判斷）。
 const powerOptions = computed(() => {
   const others = allDevices.value.filter((d) => d.id !== props.id)
-  const ups = others.filter((d) => d.type_name === 'UPS')
-  const rest = others.filter((d) => d.type_name !== 'UPS')
-  return [...ups, ...rest].map((d) => ({ label: `${d.name}（${d.type_name}）`, value: d.id }))
+  const candidates = showAllPower.value ? others : others.filter((d) => d.type_name === 'UPS')
+  return deviceOptions(candidates, form.power_source_id)
+})
+
+// 位置選單：列出所有用過的位置；目前值是剛輸入的新位置時也要出現在選項中。
+const locationOptions = computed(() => {
+  const all = form.location && !locations.value.includes(form.location) ? [form.location, ...locations.value] : locations.value
+  return all.map((l) => ({ label: l, value: l }))
 })
 
 // 依精確度切換日期元件的粒度：年只選年、月只選年月。
@@ -117,11 +140,13 @@ function status(field: string) {
   return fieldError.value?.field === field ? ('error' as const) : undefined
 }
 
-// 組出 API 主體：空字串交給後端轉成未填，日期轉回 YYYY-MM-DD。
+// 組出 API 主體：空字串交給後端轉成未填，日期轉回 YYYY-MM-DD；
+// 供電方式不是 UPS 時不送供電設備，避免切換後殘留舊值被後端拒絕。
 function payload(): DeviceIn {
   return {
     ...form,
     type_id: form.type_id as number,
+    power_source_id: form.power_supply === 'ups' ? form.power_source_id : null,
     purchase_date: timestampToIsoDate(form.purchase_date),
     warranty_expires_on: timestampToIsoDate(form.warranty_expires_on),
   }
@@ -159,7 +184,7 @@ async function save() {
     </div>
     <NSkeleton v-if="loading" text :repeat="8" />
     <form v-else class="panel" @submit.prevent="save">
-      <NForm label-placement="top" :show-require-mark="true">
+      <NForm label-placement="top">
         <div class="grid">
           <NFormItem label="名稱" required :feedback="feedback('name')" :validation-status="status('name')">
             <NInput v-model:value="form.name" placeholder="例：客廳電視" :input-props="{ name: 'name' }" />
@@ -176,7 +201,16 @@ async function save() {
             </NRadioGroup>
           </NFormItem>
           <NFormItem label="位置">
-            <NAutoComplete v-model:value="form.location" :options="locations.filter((l) => l.includes(form.location)).map((l) => ({ label: l, value: l }))" placeholder="房間或機櫃" />
+            <NSelect
+              :value="form.location || null"
+              :options="locationOptions"
+              filterable
+              tag
+              clearable
+              placeholder="選擇或輸入新位置"
+              data-testid="location-select"
+              @update:value="(v: string | null) => (form.location = v ?? '')"
+            />
           </NFormItem>
           <NFormItem label="型號">
             <NInput v-model:value="form.model" />
@@ -185,10 +219,21 @@ async function save() {
             <NInput v-model:value="form.serial_number" :input-props="{ name: 'serial_number' }" />
           </NFormItem>
           <NFormItem label="安裝於" :feedback="feedback('installed_in_id')" :validation-status="status('installed_in_id')">
-            <NSelect v-model:value="form.installed_in_id" :options="parentOptions" filterable clearable placeholder="例：硬碟裝在哪台 NAS" />
+            <div class="picker">
+              <NSelect v-model:value="form.installed_in_id" :options="parentOptions" filterable clearable placeholder="例：硬碟裝在哪台 NAS" data-testid="installed-in-select" />
+              <NCheckbox v-model:checked="showAllParents" size="small">顯示全部設備</NCheckbox>
+            </div>
           </NFormItem>
-          <NFormItem label="供電來源" :feedback="feedback('power_source_id')" :validation-status="status('power_source_id')">
-            <NSelect v-model:value="form.power_source_id" :options="powerOptions" filterable clearable placeholder="接在哪台 UPS" />
+          <NFormItem label="供電方式">
+            <NRadioGroup v-model:value="form.power_supply">
+              <NRadioButton v-for="o in toOptions(POWER_SUPPLY_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
+            </NRadioGroup>
+          </NFormItem>
+          <NFormItem v-if="form.power_supply === 'ups'" label="供電設備" :feedback="feedback('power_source_id')" :validation-status="status('power_source_id')">
+            <div class="picker">
+              <NSelect v-model:value="form.power_source_id" :options="powerOptions" filterable clearable placeholder="接在哪台 UPS" data-testid="power-source-select" />
+              <NCheckbox v-model:checked="showAllPower" size="small">顯示全部設備</NCheckbox>
+            </div>
           </NFormItem>
         </div>
 
@@ -273,6 +318,13 @@ async function save() {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   column-gap: 20px;
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
 }
 
 .section-title {

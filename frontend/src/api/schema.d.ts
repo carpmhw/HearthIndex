@@ -1288,6 +1288,11 @@ export interface components {
             /** Is Physical */
             is_physical: boolean;
             installed_in: components["schemas"]["Ref"] | null;
+            /**
+             * Power Supply
+             * @enum {string}
+             */
+            power_supply: "ups" | "mains" | "battery" | "unknown";
             power_source: components["schemas"]["Ref"] | null;
             /** Model */
             model: string | null;
@@ -1362,6 +1367,12 @@ export interface components {
             type_id: number;
             /** Installed In Id */
             installed_in_id?: number | null;
+            /**
+             * Power Supply
+             * @default unknown
+             * @enum {string}
+             */
+            power_supply: "ups" | "mains" | "battery" | "unknown";
             /** Power Source Id */
             power_source_id?: number | null;
             /** Model */
@@ -1423,6 +1434,11 @@ export interface components {
             /** Is Physical */
             is_physical: boolean;
             installed_in: components["schemas"]["Ref"] | null;
+            /**
+             * Power Supply
+             * @enum {string}
+             */
+            power_supply: "ups" | "mains" | "battery" | "unknown";
             power_source: components["schemas"]["Ref"] | null;
             /** Model */
             model: string | null;
@@ -1498,6 +1514,11 @@ export interface components {
             /** Is Physical */
             is_physical: boolean;
             installed_in: components["schemas"]["Ref"] | null;
+            /**
+             * Power Supply
+             * @enum {string}
+             */
+            power_supply: "ups" | "mains" | "battery" | "unknown";
             power_source: components["schemas"]["Ref"] | null;
             /** Model */
             model: string | null;
@@ -1584,6 +1605,11 @@ export interface components {
              */
             is_physical: boolean;
             /**
+             * Can Host
+             * @default false
+             */
+            can_host: boolean;
+            /**
              * Field Definitions
              * @default []
              */
@@ -1604,6 +1630,8 @@ export interface components {
             name: string;
             /** Is Physical */
             is_physical: boolean;
+            /** Can Host */
+            can_host: boolean;
             /** Field Definitions */
             field_definitions: components["schemas"]["FieldDefinition"][];
             /** Sort Order */

@@ -35,6 +35,7 @@ class DeviceTypeIn(BaseModel):
     category_id: int
     name: str = Field(min_length=1, max_length=64)
     is_physical: bool = True
+    can_host: bool = False
     field_definitions: list[FieldDefinition] = []
     sort_order: int = 0
 
@@ -54,6 +55,7 @@ class DeviceTypeOut(BaseModel):
     category_id: int
     name: str
     is_physical: bool
+    can_host: bool
     field_definitions: list[FieldDefinition]
     sort_order: int
     device_count: int = 0

@@ -75,8 +75,59 @@ def test_installation_cycle_rejected(client):
 
 def test_self_reference_rejected(client):
     ups = make_device(client, "UPS-1", "UPS")
-    body = {"name": "UPS-1", "type_id": ups["type_id"], "power_source_id": ups["id"]}
-    assert client.put(f"/api/devices/{ups['id']}", json=body).status_code == 422
+    body = {
+        "name": "UPS-1",
+        "type_id": ups["type_id"],
+        "power_supply": "ups",
+        "power_source_id": ups["id"],
+    }
+    response = client.put(f"/api/devices/{ups['id']}", json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "self_reference"
+
+
+def test_power_supply_defaults_to_unknown(client):
+    assert make_device(client, "路由器", "路由器")["power_supply"] == "unknown"
+
+
+def test_invalid_power_supply_is_422(client):
+    body = {"name": "路由器", "type_id": type_id(client, "路由器"), "power_supply": "solar"}
+    assert client.post("/api/devices", json=body).status_code == 422
+
+
+def test_mains_and_battery_without_device(client):
+    router = make_device(client, "路由器", "路由器", power_supply="mains")
+    assert router["power_supply"] == "mains"
+    assert router["power_source"] is None
+    assert make_device(client, "門鈴", "IoT", power_supply="battery")["power_supply"] == "battery"
+
+
+def test_ups_without_device_is_allowed(client):
+    nas = make_device(client, "NAS-1", "NAS", power_supply="ups")
+    assert nas["power_supply"] == "ups"
+    assert nas["power_source"] is None
+
+
+def test_power_source_requires_ups_supply(client):
+    ups = make_device(client, "UPS-1", "UPS")
+    for supply in ("battery", "mains", "unknown"):
+        body = {
+            "name": "NAS-1",
+            "type_id": type_id(client, "NAS"),
+            "power_supply": supply,
+            "power_source_id": ups["id"],
+        }
+        response = client.post("/api/devices", json=body)
+        assert response.status_code == 422, supply
+        detail = response.json()["detail"]
+        assert detail["code"] == "power_source_requires_ups"
+        assert detail["field"] == "power_source_id"
+
+
+def test_ups_supply_with_device(client):
+    ups = make_device(client, "UPS-1", "UPS")
+    nas = make_device(client, "NAS-1", "NAS", power_supply="ups", power_source_id=ups["id"])
+    assert nas["power_source"]["name"] == "UPS-1"
 
 
 def test_delete_nas_with_children_conflicts(client):
@@ -89,7 +140,7 @@ def test_delete_nas_with_children_conflicts(client):
 
 def test_delete_ups_powering_devices_conflicts(client):
     ups = make_device(client, "UPS-1", "UPS")
-    make_device(client, "NAS-1", "NAS", power_source_id=ups["id"])
+    make_device(client, "NAS-1", "NAS", power_supply="ups", power_source_id=ups["id"])
     assert client.delete(f"/api/devices/{ups['id']}").status_code == 409
 
 

@@ -61,7 +61,7 @@ test('IP 總覽：從可用位址配置 .52 並即時更新', async ({ page }) =
 test('五種關聯圖都能開啟並點節點跳轉', async ({ page }) => {
   // 供電與接線關係：UPS-E2E 供電給「機櫃主機」，客廳電視接到 Switch-E2E
   const ups = await apiPost(page, '/api/devices', { name: 'UPS-E2E', type_id: await typeId(page, 'UPS') })
-  await apiPost(page, '/api/devices', { name: '機櫃主機', type_id: await typeId(page, '迷你主機'), power_source_id: ups.id })
+  await apiPost(page, '/api/devices', { name: '機櫃主機', type_id: await typeId(page, '迷你主機'), power_supply: 'ups', power_source_id: ups.id })
   const sw = await apiPost(page, '/api/devices', { name: 'Switch-E2E', type_id: await typeId(page, '交換器') })
   await apiPost(page, `/api/devices/${await deviceId(page, '客廳電視')}/interfaces`, { label: 'eth0', connected_to_id: sw.id, port: 'Port 3' })
 

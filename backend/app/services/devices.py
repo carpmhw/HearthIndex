@@ -68,9 +68,14 @@ def normalize_purchase_date(value: date | None, precision: str) -> date | None:
     return value
 
 
-# 檢查安裝於／供電來源：目標須存在、不可指向自己，且安裝於不能形成循環。
+# 檢查安裝於／供電來源：目標須存在、不可指向自己，且安裝於不能形成循環；
+# 供電設備只在供電方式為 UPS 時有意義（市電、電池不建檔）。不限制目標的類型，表單篩選只是輸入輔助。
 def validate_relations(
-    db: Session, device_id: int | None, installed_in_id: int | None, power_source_id: int | None
+    db: Session,
+    device_id: int | None,
+    installed_in_id: int | None,
+    power_supply: str,
+    power_source_id: int | None,
 ) -> None:
     for field, target_id in (
         ("installed_in_id", installed_in_id),
@@ -82,6 +87,13 @@ def validate_relations(
             raise AppError(422, "self_reference", "不能指向設備本身", field=field)
         if db.get(Device, target_id) is None:
             raise AppError(422, "invalid_reference", "指定的設備不存在", field=field)
+    if power_source_id is not None and power_supply != "ups":
+        raise AppError(
+            422,
+            "power_source_requires_ups",
+            "供電方式為 UPS 時才能指定供電設備",
+            field="power_source_id",
+        )
     if device_id is None or installed_in_id is None:
         return
     # 從新的上層往上走，若會走回自己就是循環；visited 防止既有資料異常時無限迴圈。

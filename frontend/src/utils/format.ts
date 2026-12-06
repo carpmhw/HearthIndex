@@ -13,6 +13,13 @@ export const CONFIDENCE_LABELS: Record<string, string> = {
   unknown: '不詳',
 }
 
+export const POWER_SUPPLY_LABELS: Record<string, string> = {
+  ups: 'UPS',
+  mains: '市電',
+  battery: '電池',
+  unknown: '不詳',
+}
+
 export const PRECISION_LABELS: Record<string, string> = {
   day: '日',
   month: '月',
