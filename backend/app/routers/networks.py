@@ -99,7 +99,8 @@ def _network_out(db: Session, network: Network) -> NetworkOut:
     )
 
 
-# 驗證 CIDR：主機位元必須為 0（錯誤時提示正確寫法），且不得與其他網段重疊。
+# 驗證 CIDR：主機位元必須為 0（錯誤時提示正確寫法）、至少 /30，且不得與其他網段重疊。
+# 系統一律排除網路與廣播位址，/31、/32 因此沒有可用位址；不實作 RFC 3021 的例外，直接擋下。
 def _validate_cidr(db: Session, cidr: str, exclude_id: int | None) -> ipaddress.IPv4Network:
     try:
         net = ipaddress.IPv4Network(cidr.strip())
@@ -111,6 +112,10 @@ def _validate_cidr(db: Session, cidr: str, exclude_id: int | None) -> ipaddress.
         raise AppError(
             422, "invalid_cidr", f"主機位元須為 0，請改為 {suggestion}", field="cidr"
         ) from None
+    if net.prefixlen > 30:
+        raise AppError(
+            422, "network_too_small", "網段至少需要 /30，/31、/32 沒有可配置的位址", field="cidr"
+        )
     for other in db.scalars(select(Network).where(Network.id != (exclude_id or 0))):
         if net.overlaps(addressing.network_of(other)):
             raise AppError(409, "network_overlap", f"與網段「{other.name}」重疊", field="cidr")
