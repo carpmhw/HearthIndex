@@ -58,16 +58,21 @@ def test_overlapping_zone_conflicts(client):
     assert client.post(f"/api/networks/{_home(client)['id']}/zones", json=body).status_code == 409
 
 
-def test_type_mapped_to_one_zone_per_network(client):
+def _second_iot_zone(client):
     body = {
-        "name": "Z",
+        "name": "IoT-2",
         "start_ip": "192.168.50.200",
-        "end_ip": "192.168.50.210",
-        "device_type_ids": [type_id(client, "行動裝置")],
+        "end_ip": "192.168.50.249",
+        "device_type_ids": [type_id(client, "IoT")],
     }
-    response = client.post(f"/api/networks/{_home(client)['id']}/zones", json=body)
-    assert response.status_code == 409
-    assert response.json()["detail"]["code"] == "type_already_zoned"
+    return client.post(f"/api/networks/{_home(client)['id']}/zones", json=body)
+
+
+def test_type_can_map_to_multiple_zones_in_one_network(client):
+    response = _second_iot_zone(client)
+    assert response.status_code == 201
+    assert "IoT" in _zone(client, "IoT")["device_type_names"]
+    assert "IoT" in _zone(client, "IoT-2")["device_type_names"]
 
 
 def test_ip_outside_selected_network_is_422(client):
@@ -136,6 +141,40 @@ def test_suggest_reports_full_zone(client):
     assert response.json()["detail"]["code"] == "zone_full"
 
 
+def _fill(client, start, end):
+    for last in range(start, end + 1):
+        _assign(client, _new_nic(client, f"fill-{last}")["id"], f"192.168.50.{last}")
+
+
+def test_suggest_moves_to_next_zone_when_first_is_full(client):
+    _second_iot_zone(client)
+    _fill(client, 100, 149)
+    response = client.get("/api/ip-suggestions", params={"type_id": type_id(client, "IoT")})
+    assert response.status_code == 200
+    assert response.json()["ip"] == "192.168.50.200"
+    assert response.json()["zone_name"] == "IoT-2"
+
+
+def test_suggest_full_lists_all_mapped_zones(client):
+    zone = _zone(client, "IoT")
+    body = {
+        "name": "IoT",
+        "start_ip": "192.168.50.100",
+        "end_ip": "192.168.50.101",
+        "device_type_ids": zone["device_type_ids"],
+    }
+    client.put(f"/api/zones/{zone['id']}", json=body)
+    second = {**body, "name": "IoT-2", "start_ip": "192.168.50.200", "end_ip": "192.168.50.200"}
+    client.post(f"/api/networks/{_home(client)['id']}/zones", json=second)
+    _fill(client, 100, 101)
+    _fill(client, 200, 200)
+    response = client.get("/api/ip-suggestions", params={"type_id": type_id(client, "IoT")})
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["code"] == "zone_full"
+    assert "IoT」「IoT-2" in detail["message"]
+
+
 def test_suggest_requires_zone_for_unmapped_type(client):
     unmapped = client.post(
         "/api/device-types", json={"category_id": 1, "name": "未分區類型"}
@@ -167,3 +206,40 @@ def test_search_device_by_ip(client):
 def test_network_with_assignments_cannot_be_deleted(client):
     _assign(client, _new_nic(client)["id"], "192.168.50.101")
     assert client.delete(f"/api/networks/{_home(client)['id']}").status_code == 409
+
+
+def test_zone_warning_absent_in_second_zone_of_type(client):
+    _second_iot_zone(client)
+    nic = _new_nic(client, "插座")
+    assert _assign(client, nic["id"], "192.168.50.210").json()["zone_warning"] is None
+
+
+def test_zone_warning_lists_all_zones_of_type(client):
+    _second_iot_zone(client)
+    nic = _new_nic(client, "插座")
+    response = _assign(client, nic["id"], "192.168.50.60")
+    assert response.json()["zone_warning"] == "不在建議分區（IoT .100–.149、IoT-2 .200–.249）"
+
+
+def test_zones_listed_by_start_ip(client):
+    home_id = _home(client)["id"]
+    high = {"name": "保留", "start_ip": "192.168.50.250", "end_ip": "192.168.50.254"}
+    client.post(f"/api/networks/{home_id}/zones", json=high)
+    created = _second_iot_zone(client).json()
+    expected = ["網路與主機", "行動", "IoT", "娛樂", "IoT-2", "保留"]
+    assert [z["name"] for z in created["zones"]] == expected
+    assert [z["name"] for z in _home(client)["zones"]] == expected
+    iot2 = _zone(client, "IoT-2")
+    moved = {"name": "IoT-2", "start_ip": "192.168.50.20", "end_ip": "192.168.50.29"}
+    client.put(
+        f"/api/zones/{_zone(client, '網路與主機')['id']}",
+        json={
+            "name": "網路與主機",
+            "start_ip": "192.168.50.2",
+            "end_ip": "192.168.50.19",
+            "device_type_ids": _zone(client, "網路與主機")["device_type_ids"],
+        },
+    )
+    moved["device_type_ids"] = iot2["device_type_ids"]
+    response = client.put(f"/api/zones/{iot2['id']}", json=moved)
+    assert [z["name"] for z in response.json()["zones"]][:2] == ["網路與主機", "IoT-2"]
