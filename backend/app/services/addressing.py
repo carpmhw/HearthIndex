@@ -123,12 +123,11 @@ def zone_range_label(zone: NetworkZone) -> str:
     return f".{str(start).rsplit('.', 1)[1]}–.{str(end).rsplit('.', 1)[1]}"
 
 
-# 找出網段中對應某設備類型的分區（同網段每個類型最多一個）。
-def zone_for_type(network: Network, type_id: int) -> NetworkZone | None:
-    for zone in network.zones:
-        if any(t.id == type_id for t in zone.device_types):
-            return zone
-    return None
+# 找出網段中對應某設備類型的所有分區，依起始 IP 由小到大；同類型可有多段不連續範圍，
+# 這個順序就是建議 IP 時的使用順序（不另設優先順序欄位）。
+def zones_for_type(network: Network, type_id: int) -> list[NetworkZone]:
+    zones = [z for z in network.zones if any(t.id == type_id for t in z.device_types)]
+    return sorted(zones, key=lambda z: z.start_int)
 
 
 # 找出包含此 IP 的分區。
@@ -139,29 +138,31 @@ def zone_containing(network: Network, ip_int: int) -> NetworkZone | None:
     return None
 
 
-# 分區外提示：IP 不在任何分區，或與設備類型對應的分區不同時回傳提示文字；允許保存，只做標示。
+# 分區外提示：IP 不在任何分區，或不在設備類型任一對應分區時回傳提示文字（列出所有對應分區）；
+# 允許保存，只做標示。
 def zone_warning(assignment: IpAssignment, device: Device) -> str | None:
     network = assignment.network
     actual = zone_containing(network, assignment.ip_int)
-    expected = zone_for_type(network, device.type_id)
-    if expected is not None and actual is not expected:
-        return f"不在建議分區（{expected.name} {zone_range_label(expected)}）"
+    expected = zones_for_type(network, device.type_id)
+    if expected and actual not in expected:
+        labels = "、".join(f"{z.name} {zone_range_label(z)}" for z in expected)
+        return f"不在建議分區（{labels}）"
     if actual is None:
         return "不在任何分區"
     return None
 
 
-# 回傳分區內由小到大第一個未使用的位址；分區已滿時 409，不跨區建議。
-def suggest_ip(db: Session, zone: NetworkZone) -> str:
+# 依序在傳入的分區中找第一個未使用的位址，回傳位址與所在分區；分區皆屬同一網段。
+# 全部已滿時 409，不會跨到未傳入的分區。
+def suggest_ip(db: Session, zones: list[NetworkZone]) -> tuple[str, NetworkZone]:
     used = set(
         db.scalars(
-            select(IpAssignment.ip_int).where(
-                IpAssignment.network_id == zone.network_id,
-                IpAssignment.ip_int.between(zone.start_int, zone.end_int),
-            )
+            select(IpAssignment.ip_int).where(IpAssignment.network_id == zones[0].network_id)
         )
     )
-    for candidate in range(zone.start_int, zone.end_int + 1):
-        if candidate not in used:
-            return str(ipaddress.IPv4Address(candidate))
-    raise AppError(409, "zone_full", f"分區「{zone.name}」已滿")
+    for zone in zones:
+        for candidate in range(zone.start_int, zone.end_int + 1):
+            if candidate not in used:
+                return str(ipaddress.IPv4Address(candidate)), zone
+    names = "".join(f"「{z.name}」" for z in zones)
+    raise AppError(409, "zone_full", f"分區{names}{'都' if len(zones) > 1 else ''}已滿")

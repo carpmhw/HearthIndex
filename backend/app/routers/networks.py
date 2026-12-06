@@ -68,6 +68,8 @@ class IpSuggestion(BaseModel):
 
 
 # 網段輸出：附上各分區的大小與已用數，管理頁與 IP 建議前端共用。
+# 分區依起始 IP 排序（同類型多段時即建議 IP 的使用順序）；在輸出排序而非靠關聯載入順序，
+# 新增或修改後同一請求的回應才會是正確順序。
 def _network_out(db: Session, network: Network) -> NetworkOut:
     used_ints = list(
         db.scalars(select(IpAssignment.ip_int).where(IpAssignment.network_id == network.id))
@@ -85,7 +87,7 @@ def _network_out(db: Session, network: Network) -> NetworkOut:
             size=z.end_int - z.start_int + 1,
             used=sum(1 for i in used_ints if z.start_int <= i <= z.end_int),
         )
-        for z in network.zones
+        for z in sorted(network.zones, key=lambda z: z.start_int)
     ]
     return NetworkOut(
         id=network.id,
@@ -176,7 +178,8 @@ def delete_network(network_id: int, db: DbSession) -> None:
     db.commit()
 
 
-# 驗證分區：範圍在網段主機位址內、起不大於迄、不與同網段其他分區重疊，且類型在同網段只對應一個分區。
+# 驗證分區：範圍在網段主機位址內、起不大於迄、不與同網段其他分區重疊。
+# 同一類型可對應多個分區（不連續的範圍），建議 IP 時依起始 IP 依序使用。
 def _apply_zone(db: Session, zone: NetworkZone, network: Network, body: ZoneIn) -> None:
     net = addressing.network_of(network)
     start = addressing.parse_ip(body.start_ip, "start_ip")
@@ -195,14 +198,6 @@ def _apply_zone(db: Session, zone: NetworkZone, network: Network, body: ZoneIn) 
             continue
         if int(start) <= other.end_int and other.start_int <= int(end):
             raise AppError(409, "zone_overlap", f"與分區「{other.name}」重疊", field="start_ip")
-        taken = {t.id for t in other.device_types} & set(body.device_type_ids)
-        if taken:
-            raise AppError(
-                409,
-                "type_already_zoned",
-                f"類型已對應到分區「{other.name}」",
-                field="device_type_ids",
-            )
     zone.name = body.name
     zone.start_int = int(start)
     zone.end_int = int(end)
@@ -299,7 +294,7 @@ def check_ip(db: DbSession, ip: str, exclude_id: int | None = None) -> IpCheck:
     )
 
 
-# 依設備類型建議下一個可用 IP；可直接指定分區。只有一個網段時自動使用它。
+# 依設備類型建議下一個可用 IP：依序使用該類型的所有對應分區；可直接指定分區。只有一個網段時自動使用它。
 @router.get("/ip-suggestions", response_model=IpSuggestion)
 def suggest_ip(
     db: DbSession,
@@ -308,7 +303,7 @@ def suggest_ip(
     zone_id: int | None = None,
 ) -> IpSuggestion:
     if zone_id is not None:
-        zone = get_or_404(db, NetworkZone, zone_id, "分區")
+        zones = [get_or_404(db, NetworkZone, zone_id, "分區")]
     else:
         if network_id is None:
             networks = db.scalars(select(Network)).all()
@@ -317,10 +312,10 @@ def suggest_ip(
             network = networks[0]
         else:
             network = get_or_404(db, Network, network_id, "網段")
-        zone = addressing.zone_for_type(network, type_id) if type_id is not None else None
-        if zone is None:
+        zones = addressing.zones_for_type(network, type_id) if type_id is not None else []
+        if not zones:
             raise AppError(422, "zone_required", "此類型沒有對應分區，請指定分區", field="zone_id")
-    ip = addressing.suggest_ip(db, zone)
+    ip, zone = addressing.suggest_ip(db, zones)
     return IpSuggestion(ip=ip, network_id=zone.network_id, zone_id=zone.id, zone_name=zone.name)
 
 
