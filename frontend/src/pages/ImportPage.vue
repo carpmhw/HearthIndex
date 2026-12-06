@@ -5,7 +5,7 @@ import { useRouter } from 'vue-router'
 import { ApiError, api, toApiError, unwrap, type Schemas } from '../api/client'
 import { useCatalog } from '../composables/useCatalog'
 import { useIsMobile } from '../composables/useIsMobile'
-import { PRECISION_LABELS } from '../utils/format'
+import { formatPurchaseDate } from '../utils/format'
 
 type Sheet = Schemas['ParsedSheet'] & { typeId: number | null }
 type ImportRow = Schemas['ImportRow']
@@ -183,7 +183,7 @@ async function commit() {
               <td><NInput v-model:value="e.row.mac" size="small" /></td>
               <td><NInput v-model:value="e.row.ip" size="small" /></td>
               <td class="nowrap">
-                <template v-if="e.result && e.result.purchase_date_precision !== 'unknown'">{{ e.result.purchase_date }}（{{ PRECISION_LABELS[e.result.purchase_date_precision] }}）</template>
+                <template v-if="e.result && e.result.purchase_date_precision !== 'unknown'">{{ formatPurchaseDate(e.result.purchase_date, e.result.purchase_date_precision) }}</template>
                 <span v-else class="muted">不詳</span>
               </td>
               <td>

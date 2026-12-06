@@ -43,6 +43,27 @@ def test_overlapping_network_conflicts(client):
     assert response.status_code == 409
 
 
+def test_network_smaller_than_slash_30_is_rejected(client):
+    for cidr in ["10.9.9.0/31", "10.9.8.5/32"]:
+        response = client.post("/api/networks", json={"name": cidr, "cidr": cidr})
+        assert response.status_code == 422
+        detail = response.json()["detail"]
+        assert detail["code"] == "network_too_small"
+        assert detail["field"] == "cidr"
+        assert "/30" in detail["message"]
+    assert (
+        client.post("/api/networks", json={"name": "P2P", "cidr": "10.9.7.0/30"}).status_code == 201
+    )
+
+
+def test_network_cannot_be_edited_to_slash_32(client):
+    home = _home(client)
+    body = {"name": home["name"], "cidr": "192.168.50.1/32"}
+    response = client.put(f"/api/networks/{home['id']}", json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "network_too_small"
+
+
 def test_zone_outside_network_is_422(client):
     body = {"name": "Z", "start_ip": "192.168.50.200", "end_ip": "192.168.51.44"}
     assert client.post(f"/api/networks/{_home(client)['id']}/zones", json=body).status_code == 422
