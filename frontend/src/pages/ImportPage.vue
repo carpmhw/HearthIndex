@@ -100,6 +100,16 @@ const recheck = () => check(entries.value.map((e) => e.row), entries.value)
 
 const selected = computed(() => entries.value.filter((e) => e.include))
 const blocked = computed(() => selected.value.some((e) => e.result?.issues.length))
+// 全選只涵蓋檢查通過的列；有問題的列後端會拒絕，不納入
+const passed = computed(() => entries.value.filter((e) => e.result?.issues.length === 0))
+const allPassedSelected = computed(() => passed.value.length > 0 && passed.value.every((e) => e.include))
+const somePassedSelected = computed(() => !allPassedSelected.value && passed.value.some((e) => e.include))
+
+// 表頭勾選框：已全選時全部取消，否則全部勾選，與一般表格的全選慣例一致。
+function toggleAllPassed() {
+  const next = !allPassedSelected.value
+  for (const e of passed.value) e.include = next
+}
 
 // 確認匯入：後端在單一交易內寫入；資料在預覽後被改動時回 409，要求重新檢查。
 async function commit() {
@@ -169,7 +179,19 @@ async function commit() {
         <table class="preview" data-testid="preview-table">
           <thead>
             <tr>
-              <th>匯入</th><th>分頁／列</th><th>名稱</th><th>類型</th><th>MAC</th><th>IP</th><th>購買日</th><th>問題</th>
+              <th>
+                <span class="select-all">
+                  <NCheckbox
+                    :checked="allPassedSelected"
+                    :indeterminate="somePassedSelected"
+                    :disabled="passed.length === 0"
+                    aria-label="全選檢查通過的列"
+                    @update:checked="toggleAllPassed"
+                  />
+                  匯入
+                </span>
+              </th>
+              <th>分頁／列</th><th>名稱</th><th>類型</th><th>MAC</th><th>IP</th><th>購買日</th><th>問題</th>
             </tr>
           </thead>
           <tbody>
@@ -283,6 +305,13 @@ async function commit() {
 
 .preview tr.bad {
   background: var(--row-bad);
+}
+
+.select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .cell-select {
