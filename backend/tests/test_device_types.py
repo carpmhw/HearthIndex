@@ -91,3 +91,18 @@ def test_cannot_delete_category_with_types(client):
 def test_create_and_delete_empty_category(client):
     created = client.post("/api/device-categories", json={"name": "其他"}).json()
     assert client.delete(f"/api/device-categories/{created['id']}").status_code == 204
+
+
+def test_seeded_host_types_can_host(client):
+    types = _types(client)
+    hosts = {name for name, t in types.items() if t["can_host"]}
+    assert hosts == {"NAS", "伺服器", "迷你主機", "Proxmox 主機"}
+
+
+def test_can_host_defaults_false_and_is_editable(client):
+    body = {"category_id": _category_id(client, "主機"), "name": "機櫃"}
+    created = client.post("/api/device-types", json=body).json()
+    assert created["can_host"] is False
+    response = client.put(f"/api/device-types/{created['id']}", json={**created, "can_host": True})
+    assert response.status_code == 200
+    assert _types(client)["機櫃"]["can_host"] is True

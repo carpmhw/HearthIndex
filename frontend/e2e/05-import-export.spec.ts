@@ -24,6 +24,17 @@ test('匯入 Excel：指定類型後匯入', async ({ page }) => {
   await expect(table).toContainText('2022 年 8 月')
   await expect(table).not.toContainText('（日）')
   await expect(table).not.toContainText('2022-08-01')
+
+  // 表頭全選只作用於檢查通過的列：全選時點一下全不選，部分勾選時點一下全選
+  const selectAll = page.getByRole('checkbox', { name: '全選檢查通過的列' })
+  await expect(selectAll).toHaveAttribute('aria-checked', 'true')
+  await selectAll.click()
+  await expect(page.getByText('將匯入 0 列、略過 8 列')).toBeVisible()
+  await page.getByRole('checkbox', { name: '匯入 客廳電視' }).click()
+  await expect(selectAll).toHaveAttribute('aria-checked', 'mixed')
+  await selectAll.click()
+  await expect(page.getByText('將匯入 6 列、略過 2 列')).toBeVisible()
+
   await page.getByRole('button', { name: '確認匯入' }).click()
   await expect(page.getByTestId('import-result')).toContainText('已匯入 6、略過 2')
 

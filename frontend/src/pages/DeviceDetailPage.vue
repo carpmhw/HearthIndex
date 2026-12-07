@@ -20,6 +20,7 @@ import {
   formatBytes,
   formatDateTime,
   formatPurchaseDate,
+  POWER_SUPPLY_LABELS,
 } from '../utils/format'
 
 type InterfaceOut = Schemas['InterfaceOut']
@@ -275,7 +276,7 @@ function deleteAssignment(target: Assignment) {
         <div><dt>購買來源</dt><dd>{{ device.purchase_source ?? '—' }}</dd></div>
         <div><dt>價格</dt><dd>{{ device.price ?? '—' }}</dd></div>
         <div><dt>保固到期</dt><dd>{{ device.warranty_expires_on ?? '—' }}</dd></div>
-        <div><dt>供電來源</dt><dd><RouterLink v-if="device.power_source" :to="`/devices/${device.power_source.id}`">{{ device.power_source.name }}</RouterLink><template v-else>—</template></dd></div>
+        <div><dt>供電來源</dt><dd data-testid="power-supply"><RouterLink v-if="device.power_source" :to="`/devices/${device.power_source.id}`">{{ device.power_source.name }}</RouterLink><template v-else-if="device.power_supply !== 'unknown'">{{ POWER_SUPPLY_LABELS[device.power_supply] }}</template><template v-else>—</template></dd></div>
         <div v-for="attr in definedAttributes" :key="attr.label"><dt>{{ attr.label }}</dt><dd>{{ attr.value }}</dd></div>
       </dl>
       <template v-if="otherAttributes.length">

@@ -99,7 +99,9 @@ def apply_device_input(db: Session, device: Device, body: DeviceIn) -> None:
     device_type = db.get(DeviceType, body.type_id)
     if device_type is None:
         raise AppError(422, "invalid_type", "類型不存在", field="type_id")
-    device_service.validate_relations(db, device.id, body.installed_in_id, body.power_source_id)
+    device_service.validate_relations(
+        db, device.id, body.installed_in_id, body.power_supply, body.power_source_id
+    )
     data = body.model_dump()
     data["attributes"] = device_service.validate_attributes(device_type, body.attributes)
     data["purchase_date"] = device_service.normalize_purchase_date(

@@ -64,6 +64,7 @@ async function submitRegister() {
               name: register.name,
               type_id: register.type_id as number,
               status: 'active',
+              power_supply: 'unknown',
               confidence: 'unknown',
               purchase_date_precision: 'unknown',
               attributes: {},

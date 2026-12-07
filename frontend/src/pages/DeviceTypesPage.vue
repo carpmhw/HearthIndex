@@ -78,6 +78,7 @@ const typeForm = reactive({
   category_id: null as number | null,
   name: '',
   is_physical: true,
+  can_host: false,
   sort_order: 0,
   fields: [] as FieldRow[],
 })
@@ -89,6 +90,7 @@ function openType(categoryId: number, t: DeviceType | null) {
     category_id: t?.category_id ?? categoryId,
     name: t?.name ?? '',
     is_physical: t?.is_physical ?? true,
+    can_host: t?.can_host ?? false,
     sort_order: t?.sort_order ?? 0,
     fields: (t?.field_definitions ?? []).map((f) => ({ ...f, options: [...(f.options ?? [])], existing: true })),
   })
@@ -103,6 +105,7 @@ async function saveType() {
     category_id: typeForm.category_id as number,
     name: typeForm.name,
     is_physical: typeForm.is_physical,
+    can_host: typeForm.can_host,
     sort_order: typeForm.sort_order,
     field_definitions: typeForm.fields.map(({ existing: _existing, ...f }) => f),
   }
@@ -165,6 +168,7 @@ function deleteType(t: DeviceType) {
           <span class="muted">
             {{ t.field_definitions.length ? t.field_definitions.map((f) => f.label).join('、') : '無專屬欄位' }}
             <template v-if="!t.is_physical">；非實體設備</template>
+            <template v-if="t.can_host">；可安裝其他設備</template>
           </span>
           <span class="muted count">{{ t.device_count }} 台</span>
           <NButton size="tiny" quaternary type="error" @click="deleteType(t)">刪除</NButton>
@@ -196,6 +200,10 @@ function deleteType(t: DeviceType) {
             <NFormItem label="實體設備">
               <NSwitch v-model:value="typeForm.is_physical" />
               <span class="muted switch-note">關閉時不要求序號與購買日（例：虛擬機、VPS）</span>
+            </NFormItem>
+            <NFormItem label="可安裝其他設備">
+              <NSwitch v-model:value="typeForm.can_host" data-testid="can-host-switch" />
+              <span class="muted switch-note">開啟後會出現在設備表單「安裝於」的預設清單（例：NAS、Proxmox 主機）</span>
             </NFormItem>
           </div>
         </NForm>

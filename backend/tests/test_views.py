@@ -21,12 +21,19 @@ def world(client):
     router = make_device(client, "路由器", "路由器")
     switch = make_device(client, "Switch-1", "交換器")
     ups = make_device(client, "UPS-1", "UPS")
-    proxmox = make_device(client, "Proxmox-1", "Proxmox 主機", power_source_id=ups["id"])
+    proxmox = make_device(
+        client, "Proxmox-1", "Proxmox 主機", power_supply="ups", power_source_id=ups["id"]
+    )
     vm = make_device(client, "VM-1", "虛擬機", installed_in_id=proxmox["id"])
-    nas = make_device(client, "NAS-1", "NAS", power_source_id=ups["id"])
+    nas = make_device(client, "NAS-1", "NAS", power_supply="ups", power_source_id=ups["id"])
     client.put(
         f"/api/devices/{router['id']}",
-        json={"name": "路由器", "type_id": router["type_id"], "power_source_id": ups["id"]},
+        json={
+            "name": "路由器",
+            "type_id": router["type_id"],
+            "power_supply": "ups",
+            "power_source_id": ups["id"],
+        },
     )
     for i in range(4):
         make_device(
@@ -207,6 +214,7 @@ def test_retired_device_and_downstream_hidden(client, world):
         "name": "Proxmox-1",
         "type_id": proxmox["type_id"],
         "status": "retired",
+        "power_supply": "ups",
         "power_source_id": world["ups"]["id"],
     }
     assert client.put(f"/api/devices/{proxmox['id']}", json=body).status_code == 200

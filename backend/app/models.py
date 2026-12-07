@@ -2,7 +2,7 @@
 
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Column, Date, ForeignKey, String, Table, Text, UniqueConstraint
+from sqlalchemy import JSON, Column, Date, ForeignKey, String, Table, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, UTCDateTime
@@ -61,6 +61,8 @@ class DeviceType(Base):
     )
     name: Mapped[str] = mapped_column(String(64), unique=True)
     is_physical: Mapped[bool] = mapped_column(default=True)
+    # 可作為其他設備「安裝於」的對象（主機放元件、跑虛擬機）；只影響表單候選清單，不限制關係
+    can_host: Mapped[bool] = mapped_column(default=False, server_default=false())
     field_definitions: Mapped[list[dict]] = mapped_column(JSON, default=list)
     sort_order: Mapped[int] = mapped_column(default=0)
 
@@ -80,6 +82,10 @@ class Device(Base):
     )
     power_source_id: Mapped[int | None] = mapped_column(
         ForeignKey("devices.id", ondelete="RESTRICT")
+    )
+    # 供電方式：ups／mains／battery／unknown；市電與電池不建檔，只有 ups 才搭配 power_source_id
+    power_supply: Mapped[str] = mapped_column(
+        String(16), default="unknown", server_default="unknown"
     )
     model: Mapped[str | None] = mapped_column(String(128))
     serial_number: Mapped[str | None] = mapped_column(String(128))

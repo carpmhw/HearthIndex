@@ -13,6 +13,7 @@ from app.services.devices import missing_items
 DeviceStatus = Literal["active", "idle", "retired", "transferred"]
 Confidence = Literal["confirmed", "estimated", "unknown"]
 DatePrecision = Literal["day", "month", "year", "unknown"]
+PowerSupply = Literal["ups", "mains", "battery", "unknown"]
 ConnectionType = Literal["wired", "2.4g", "5g", "6g"]
 IpKind = Literal["dhcp_reservation", "static"]
 PresenceState = Literal["online", "offline", "unknown"]
@@ -43,6 +44,7 @@ class DeviceIn(BaseModel):
     name: Annotated[str, BeforeValidator(_blank_to_none), Field(min_length=1, max_length=128)]
     type_id: int
     installed_in_id: int | None = None
+    power_supply: PowerSupply = "unknown"
     power_source_id: int | None = None
     model: OptionalText = None
     serial_number: OptionalText = None
@@ -111,6 +113,7 @@ class DeviceOut(BaseModel):
     category_name: str
     is_physical: bool
     installed_in: Ref | None
+    power_supply: PowerSupply
     power_source: Ref | None
     model: str | None
     serial_number: str | None
@@ -210,6 +213,7 @@ def device_fields(
         "category_name": device.type.category.name,
         "is_physical": device.type.is_physical,
         "installed_in": _ref(lookup(device.installed_in_id)),
+        "power_supply": device.power_supply,
         "power_source": _ref(lookup(device.power_source_id)),
         "model": device.model,
         "serial_number": device.serial_number,
