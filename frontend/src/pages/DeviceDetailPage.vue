@@ -3,6 +3,7 @@ import { NButton, NInput, NSkeleton, NTag, useDialog, useMessage } from 'naive-u
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, toApiError, unwrap, type Schemas } from '../api/client'
+import DeviceIcon from '../components/DeviceIcon.vue'
 import AddressTape from '../components/AddressTape.vue'
 import InterfaceDialog from '../components/InterfaceDialog.vue'
 import IpAssignmentDialog from '../components/IpAssignmentDialog.vue'
@@ -22,6 +23,7 @@ import {
   formatPurchaseDate,
   POWER_SUPPLY_LABELS,
 } from '../utils/format'
+import type { DeviceIconKey } from '../utils/deviceIcons'
 
 type InterfaceOut = Schemas['InterfaceOut']
 type Assignment = Schemas['IpAssignmentOut']
@@ -51,7 +53,7 @@ function openByDefault(section: string, count: number): boolean {
 
 // 子設備依類型分組，並顯示該類型前兩個有填的專屬欄位（例如硬碟容量與 SMART 狀態）。
 const childGroups = computed(() => {
-  const groups = new Map<string, { id: number; name: string; summary: string }[]>()
+  const groups = new Map<string, { id: number; name: string; icon: DeviceIconKey; summary: string }[]>()
   for (const child of device.value?.children ?? []) {
     const defs = catalog.types.value.find((t) => t.name === child.type_name)?.field_definitions ?? []
     const summary = defs
@@ -60,7 +62,7 @@ const childGroups = computed(() => {
       .map((d) => `${d.label} ${formatAttribute(child.attributes[d.key])}`)
       .join('，')
     const list = groups.get(child.type_name) ?? []
-    list.push({ id: child.id, name: child.name, summary })
+    list.push({ id: child.id, name: child.name, icon: child.icon, summary })
     groups.set(child.type_name, list)
   }
   return [...groups.entries()]
@@ -188,7 +190,7 @@ function deleteAssignment(target: Assignment) {
     </nav>
     <div class="page-head">
       <div>
-        <h1 class="page-title">{{ device.name }}</h1>
+        <h1 class="page-title title-with-icon"><DeviceIcon :icon="device.icon" :size="24" />{{ device.name }}</h1>
         <div class="muted subtitle">
           {{ device.category_name }}／{{ device.type_name }}
           <NTag size="small" :type="device.status === 'active' ? 'success' : 'default'" :bordered="false">{{ STATUS_LABELS[device.status] }}</NTag>
@@ -294,7 +296,7 @@ function deleteAssignment(target: Assignment) {
         <h3 class="sub-title">{{ typeName }}</h3>
         <ul class="plain" data-testid="children">
           <li v-for="c in items" :key="c.id">
-            <RouterLink :to="`/devices/${c.id}`">{{ c.name }}</RouterLink>
+            <RouterLink :to="`/devices/${c.id}`" class="name-link"><DeviceIcon :icon="c.icon" />{{ c.name }}</RouterLink>
             <span class="muted">{{ c.summary }}</span>
           </li>
         </ul>
@@ -307,7 +309,7 @@ function deleteAssignment(target: Assignment) {
       <template v-if="device.powered_devices.length">
         <h3 class="sub-title">接在這台的設備</h3>
         <ul class="plain" data-testid="powered">
-          <li v-for="p in device.powered_devices" :key="p.id"><RouterLink :to="`/devices/${p.id}`">{{ p.name }}</RouterLink></li>
+          <li v-for="p in device.powered_devices" :key="p.id"><RouterLink :to="`/devices/${p.id}`" class="name-link"><DeviceIcon :icon="p.icon" />{{ p.name }}</RouterLink></li>
         </ul>
       </template>
     </details>
@@ -360,6 +362,13 @@ function deleteAssignment(target: Assignment) {
 </template>
 
 <style scoped>
+.title-with-icon,
+.name-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .crumbs {
   display: flex;
   flex-wrap: wrap;

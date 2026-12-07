@@ -59,3 +59,31 @@ def test_upgrade_sets_can_host_and_power_supply(tmp_path):
     assert can_host["硬碟"] == 0
     assert supply == {"UPS-1": "unknown", "NAS-1": "ups"}
     assert kept == 1
+
+
+def test_upgrade_sets_default_type_icons(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0007")
+        conn.execute(
+            text(
+                "INSERT INTO device_types (category_id, name, is_physical, can_host, field_definitions, sort_order) SELECT category_id, '投影機', 1, 0, '[]', 99 FROM device_types WHERE name = 'NAS'"
+            )
+        )
+        command.upgrade(config, "head")
+        icons = dict(conn.execute(text("SELECT name, icon FROM device_types")).all())
+        device_icon_nullable = [
+            row[3] == 0
+            for row in conn.execute(text("PRAGMA table_info(devices)"))
+            if row[1] == "icon"
+        ]
+    engine.dispose()
+    assert icons["路由器"] == "router"
+    assert icons["IoT"] == "smart_home"
+    assert icons["行動裝置"] == "phone"
+    assert icons["投影機"] == "generic"
+    assert len([v for v in icons.values() if v != "generic"]) == 17
+    assert device_icon_nullable == [True]

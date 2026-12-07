@@ -1264,6 +1264,11 @@ export interface components {
             id: number;
             /** Name */
             name: string;
+            /**
+             * Icon
+             * @enum {string}
+             */
+            icon: "router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic";
             /** Type Name */
             type_name: string;
             /** Attributes */
@@ -1350,12 +1355,19 @@ export interface components {
             online_status: "online" | "offline" | "unknown";
             /** Missing */
             missing: string[];
+            /**
+             * Icon
+             * @enum {string}
+             */
+            icon: "router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic";
+            /** Icon Override */
+            icon_override: ("router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic") | null;
             /** Parent Chain */
             parent_chain: components["schemas"]["Ref"][];
             /** Children */
             children: components["schemas"]["DeviceChild"][];
             /** Powered Devices */
-            powered_devices: components["schemas"]["Ref"][];
+            powered_devices: components["schemas"]["DeviceRef"][];
             /** Renewals */
             renewals: components["schemas"]["RenewalRef"][];
         };
@@ -1416,6 +1428,8 @@ export interface components {
             };
             /** Notes */
             notes?: string | null;
+            /** Icon Override */
+            icon_override?: ("router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic") | null;
         };
         /** DeviceOut */
         DeviceOut: {
@@ -1496,6 +1510,13 @@ export interface components {
             online_status: "online" | "offline" | "unknown";
             /** Missing */
             missing: string[];
+            /**
+             * Icon
+             * @enum {string}
+             */
+            icon: "router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic";
+            /** Icon Override */
+            icon_override: ("router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic") | null;
         };
         /** DeviceOverviewOut */
         DeviceOverviewOut: {
@@ -1576,12 +1597,19 @@ export interface components {
             online_status: "online" | "offline" | "unknown";
             /** Missing */
             missing: string[];
+            /**
+             * Icon
+             * @enum {string}
+             */
+            icon: "router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic";
+            /** Icon Override */
+            icon_override: ("router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic") | null;
             /** Parent Chain */
             parent_chain: components["schemas"]["Ref"][];
             /** Children */
             children: components["schemas"]["DeviceChild"][];
             /** Powered Devices */
-            powered_devices: components["schemas"]["Ref"][];
+            powered_devices: components["schemas"]["DeviceRef"][];
             /** Renewals */
             renewals: components["schemas"]["RenewalRef"][];
             /** Services */
@@ -1592,6 +1620,18 @@ export interface components {
             nginx_sites: components["schemas"]["HostedSite"][];
             /** Attachments */
             attachments: components["schemas"]["AttachmentOut"][];
+        };
+        /** DeviceRef */
+        DeviceRef: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Icon
+             * @enum {string}
+             */
+            icon: "router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic";
         };
         /** DeviceTypeIn */
         DeviceTypeIn: {
@@ -1619,6 +1659,12 @@ export interface components {
              * @default 0
              */
             sort_order: number;
+            /**
+             * Icon
+             * @default generic
+             * @enum {string}
+             */
+            icon: "router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic";
         };
         /** DeviceTypeOut */
         DeviceTypeOut: {
@@ -1636,6 +1682,11 @@ export interface components {
             field_definitions: components["schemas"]["FieldDefinition"][];
             /** Sort Order */
             sort_order: number;
+            /**
+             * Icon
+             * @enum {string}
+             */
+            icon: "router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic";
             /**
              * Device Count
              * @default 0
@@ -1722,6 +1773,8 @@ export interface components {
             link: string;
             /** Group */
             group?: string | null;
+            /** Icon */
+            icon?: ("router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic") | null;
         };
         /** GraphOut */
         GraphOut: {

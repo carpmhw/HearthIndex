@@ -15,7 +15,10 @@ import {
 } from 'naive-ui'
 import { onMounted, reactive, ref } from 'vue'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
+import DeviceIcon from '../components/DeviceIcon.vue'
+import IconPicker from '../components/IconPicker.vue'
 import { useCatalog } from '../composables/useCatalog'
+import type { DeviceIconKey } from '../utils/deviceIcons'
 import { FIELD_TYPE_LABELS, toOptions } from '../utils/format'
 
 type DeviceType = Schemas['DeviceTypeOut']
@@ -80,6 +83,7 @@ const typeForm = reactive({
   is_physical: true,
   can_host: false,
   sort_order: 0,
+  icon: 'generic' as DeviceIconKey | null,
   fields: [] as FieldRow[],
 })
 
@@ -92,6 +96,7 @@ function openType(categoryId: number, t: DeviceType | null) {
     is_physical: t?.is_physical ?? true,
     can_host: t?.can_host ?? false,
     sort_order: t?.sort_order ?? 0,
+    icon: t?.icon ?? 'generic',
     fields: (t?.field_definitions ?? []).map((f) => ({ ...f, options: [...(f.options ?? [])], existing: true })),
   })
 }
@@ -107,6 +112,8 @@ async function saveType() {
     is_physical: typeForm.is_physical,
     can_host: typeForm.can_host,
     sort_order: typeForm.sort_order,
+    // 類型一定有圖示；選擇器沒有「跟隨」選項，null 只是共用元件的型別
+    icon: typeForm.icon ?? 'generic',
     field_definitions: typeForm.fields.map(({ existing: _existing, ...f }) => f),
   }
   try {
@@ -164,7 +171,7 @@ function deleteType(t: DeviceType) {
       <p v-if="c.types.length === 0" class="muted">尚無類型。</p>
       <ul class="types">
         <li v-for="t in c.types" :key="t.id">
-          <button class="type-link" @click="openType(c.id, t)">{{ t.name }}</button>
+          <button class="type-link" @click="openType(c.id, t)"><DeviceIcon :icon="t.icon" />{{ t.name }}</button>
           <span class="muted">
             {{ t.field_definitions.length ? t.field_definitions.map((f) => f.label).join('、') : '無專屬欄位' }}
             <template v-if="!t.is_physical">；非實體設備</template>
@@ -207,6 +214,9 @@ function deleteType(t: DeviceType) {
             </NFormItem>
           </div>
         </NForm>
+        <h3 class="sub-title">圖示</h3>
+        <p class="muted small">同類型的設備預設顯示這個圖示，單一設備可在設備表單另外指定。</p>
+        <IconPicker class="icon-picker-spaced" v-model="typeForm.icon" />
         <h3 class="sub-title">專屬欄位</h3>
         <div v-for="(f, i) in typeForm.fields" :key="i" class="field-row" data-testid="field-row">
           <NInput v-model:value="f.label" placeholder="顯示名稱" :input-props="{ 'aria-label': '顯示名稱' }" />
@@ -228,6 +238,10 @@ function deleteType(t: DeviceType) {
 </template>
 
 <style scoped>
+.icon-picker-spaced {
+  margin-bottom: 20px;
+}
+
 .cat-head {
   display: flex;
   flex-wrap: wrap;
@@ -256,6 +270,9 @@ function deleteType(t: DeviceType) {
 }
 
 .type-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   background: none;
   border: 0;
   padding: 0;

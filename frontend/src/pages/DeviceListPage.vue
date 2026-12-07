@@ -3,6 +3,7 @@ import { NButton, NDataTable, NInput, NSelect, NSkeleton, NSwitch, NTag, type Da
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../api/client'
+import DeviceIcon from '../components/DeviceIcon.vue'
 import AddressTape from '../components/AddressTape.vue'
 import PresenceBadge from '../components/PresenceBadge.vue'
 import { useCatalog } from '../composables/useCatalog'
@@ -83,11 +84,14 @@ function macs(device: Device) {
   return device.interfaces.filter((i) => i.mac).map((i) => ({ mac: i.mac as string, private: i.is_private_mac }))
 }
 
+// 名稱欄由 NDataTable 渲染，元件的 scoped 樣式套不到，圖示與名稱的排版用行內樣式（只排版、不含顏色）
+const NAME_LINK_STYLE = 'display: inline-flex; align-items: center; gap: 6px'
+
 const columns = computed<DataTableColumns<Device>>(() => [
   {
     title: '名稱',
     key: 'name',
-    render: (d) => h(RouterLink, { to: `/devices/${d.id}` }, () => d.name),
+    render: (d) => h(RouterLink, { to: `/devices/${d.id}`, style: NAME_LINK_STYLE }, () => [h(DeviceIcon, { icon: d.icon }), d.name]),
   },
   { title: '類型', key: 'type_name' },
   {
@@ -139,7 +143,7 @@ const columns = computed<DataTableColumns<Device>>(() => [
     </div>
     <ul v-else-if="isMobile" class="cards" data-testid="device-cards">
       <li v-for="d in devices" :key="d.id" class="card">
-        <RouterLink :to="`/devices/${d.id}`" class="card-name">{{ d.name }}</RouterLink>
+        <RouterLink :to="`/devices/${d.id}`" class="card-name name-link"><DeviceIcon :icon="d.icon" />{{ d.name }}</RouterLink>
         <div class="muted meta">
           <PresenceBadge :state="d.online_status" />
           {{ d.type_name }}<template v-if="d.location">，{{ d.location }}</template>
@@ -207,6 +211,12 @@ const columns = computed<DataTableColumns<Device>>(() => [
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
+  gap: 6px;
+}
+
+.name-link {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
 }
 

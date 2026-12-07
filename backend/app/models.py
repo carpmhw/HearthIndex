@@ -65,6 +65,8 @@ class DeviceType(Base):
     can_host: Mapped[bool] = mapped_column(default=False, server_default=false())
     field_definitions: Mapped[list[dict]] = mapped_column(JSON, default=list)
     sort_order: Mapped[int] = mapped_column(default=0)
+    # 圖示代號（見 app/icons.py）；同類型設備未另外指定時顯示這個圖示
+    icon: Mapped[str] = mapped_column(String(32), default="generic", server_default="generic")
 
     category: Mapped[DeviceCategory] = relationship(back_populates="types")
 
@@ -87,6 +89,8 @@ class Device(Base):
     power_supply: Mapped[str] = mapped_column(
         String(16), default="unknown", server_default="unknown"
     )
+    # 另外指定的圖示代號；null 表示跟隨類型圖示
+    icon: Mapped[str | None] = mapped_column(String(32))
     model: Mapped[str | None] = mapped_column(String(128))
     serial_number: Mapped[str | None] = mapped_column(String(128))
     location: Mapped[str | None] = mapped_column(String(128))

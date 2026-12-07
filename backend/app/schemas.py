@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field
 
+from app.icons import DeviceIcon
 from app.models import Device, Interface, IpAssignment
 from app.services import addressing, scanning
 from app.services.devices import missing_items
@@ -58,6 +59,8 @@ class DeviceIn(BaseModel):
     confidence: Confidence = "unknown"
     attributes: dict = {}
     notes: OptionalLongText = None
+    # 另外指定的圖示；None 表示跟隨類型
+    icon_override: DeviceIcon | None = None
 
 
 class IpAssignmentIn(BaseModel):
@@ -133,9 +136,16 @@ class DeviceOut(BaseModel):
     interfaces: list[InterfaceOut]
     online_status: PresenceState
     missing: list[str]
+    # icon 為實際顯示的圖示（指定圖示，否則類型圖示）；icon_override 為設備自己的設定
+    icon: DeviceIcon
+    icon_override: DeviceIcon | None
 
 
-class DeviceChild(Ref):
+class DeviceRef(Ref):
+    icon: DeviceIcon
+
+
+class DeviceChild(DeviceRef):
     type_name: str
     attributes: dict
 
@@ -148,7 +158,7 @@ class RenewalRef(Ref):
 class DeviceDetailOut(DeviceOut):
     parent_chain: list[Ref]
     children: list[DeviceChild]
-    powered_devices: list[Ref]
+    powered_devices: list[DeviceRef]
     renewals: list[RenewalRef]
 
 
@@ -194,6 +204,11 @@ def interface_out(
     )
 
 
+# 設備實際顯示的圖示：另外指定的優先，否則跟隨類型；清單、詳情與關聯圖共用同一規則。
+def device_icon(device: Device) -> str:
+    return device.icon or device.type.icon
+
+
 # 設備輸出的共同欄位；find 用來依 id 解析關聯設備（清單用預載的 dict，單筆直接查資料庫）。
 def device_fields(
     device: Device, find: Callable[[int], Device | None], scan_cidrs: list[str]
@@ -226,6 +241,8 @@ def device_fields(
         "warranty_expires_on": device.warranty_expires_on,
         "confidence": device.confidence,
         "attributes": device.attributes,
+        "icon": device_icon(device),
+        "icon_override": device.icon,
         "last_seen_at": device.last_seen_at,
         "notes": device.notes,
         "created_at": device.created_at,

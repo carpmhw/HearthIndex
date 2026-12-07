@@ -49,3 +49,10 @@ def test_csv_export_zip(client):
 def test_export_requires_login(anon_client):
     assert anon_client.get("/api/export/json").status_code == 401
     assert anon_client.get("/api/export/csv").status_code == 401
+
+
+def test_json_export_includes_icons(client):
+    make_device(client, "門鈴", "IoT", icon_override="doorbell")
+    tables = client.get("/api/export/json").json()["tables"]
+    assert tables["devices"][0]["icon"] == "doorbell"
+    assert {t["name"]: t["icon"] for t in tables["device_types"]}["路由器"] == "router"
