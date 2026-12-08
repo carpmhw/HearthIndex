@@ -169,6 +169,9 @@ importers:
       '@dagrejs/dagre':
         specifier: ^3.1.4
         version: 3.1.4
+      '@tabler/icons-vue':
+        specifier: 3.55.0
+        version: 3.55.0(vue@3.5.47(typescript@6.0.3))
       '@vicons/ionicons5':
         specifier: ^0.13.0
         version: 0.13.0
@@ -421,6 +424,14 @@ packages:
 
   '@rolldown/pluginutils@1.1.1':
     resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
+
+  '@tabler/icons-vue@3.55.0':
+    resolution: {integrity: sha512-mLsTSckG/eCOHvwfraE+J/R6iG70TXizFUljNulHkXcWyN/4hg45ncu+9qdvl+fXqa+O3r+1HbiLm5XGWZI/Pg==}
+    peerDependencies:
+      vue: '>=3.0.1'
+
+  '@tabler/icons@3.55.0':
+    resolution: {integrity: sha512-ngGMQcduaI9os/6YY7tcWaJamGBNSwZXdpPtfuqw+zV42//tb1JFMZNqJoFeXnLQU9EwHqX9UfR9vxUodNKZkg==}
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -1404,6 +1415,13 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.1.1': {}
+
+  '@tabler/icons-vue@3.55.0(vue@3.5.47(typescript@6.0.3))':
+    dependencies:
+      '@tabler/icons': 3.55.0
+      vue: 3.5.47(typescript@6.0.3)
+
+  '@tabler/icons@3.55.0': {}
 
   '@types/chai@5.2.3':
     dependencies:

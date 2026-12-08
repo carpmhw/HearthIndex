@@ -1,13 +1,14 @@
 import dagre from '@dagrejs/dagre'
+import type { DeviceIconKey } from './deviceIcons'
 
-export type GraphNodeIn = { id: string; kind: string; label: string; sublabel?: string | null; link: string }
+export type GraphNodeIn = { id: string; kind: string; label: string; sublabel?: string | null; link: string; icon?: DeviceIconKey | null }
 export type GraphEdgeIn = { source: string; target: string; label?: string | null }
 
 export type LaidOutNode = {
   id: string
   type: 'entity'
   position: { x: number; y: number }
-  data: { kind: string; label: string; sublabel: string | null; link: string }
+  data: { kind: string; label: string; sublabel: string | null; link: string; icon: DeviceIconKey | null }
 }
 
 export type LaidOutEdge = { id: string; source: string; target: string; label?: string }
@@ -30,7 +31,7 @@ export function layoutGraph(nodes: GraphNodeIn[], edges: GraphEdgeIn[]): { nodes
         id: n.id,
         type: 'entity',
         position: { x: p.x - NODE_WIDTH / 2, y: p.y - NODE_HEIGHT / 2 },
-        data: { kind: n.kind, label: n.label, sublabel: n.sublabel ?? null, link: n.link },
+        data: { kind: n.kind, label: n.label, sublabel: n.sublabel ?? null, link: n.link, icon: n.icon ?? null },
       }
     }),
     edges: edges.map((e) => ({ id: `${e.source}->${e.target}`, source: e.source, target: e.target, label: e.label ?? undefined })),

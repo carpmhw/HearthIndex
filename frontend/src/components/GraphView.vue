@@ -6,6 +6,7 @@ import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import DeviceIcon from './DeviceIcon.vue'
 import { layoutGraph, type GraphEdgeIn, type GraphNodeIn } from '../utils/graphLayout'
 
 // 共用關聯圖：自動排版、可縮放平移，點節點前往對應詳細頁。
@@ -42,7 +43,7 @@ function onNodeClick(event: NodeMouseEvent) {
       <template #node-entity="{ data }">
         <Handle type="target" :position="Position.Left" />
         <div class="node" :class="`k-${data.kind}`" :data-testid="`graph-node`" :title="`前往 ${data.label}`">
-          <span class="kind">{{ KIND_LABELS[data.kind] }}</span>
+          <span class="kind"><DeviceIcon v-if="data.icon" :icon="data.icon" :size="14" />{{ KIND_LABELS[data.kind] }}</span>
           <span class="label">{{ data.label }}</span>
           <span v-if="data.sublabel" class="sub">{{ data.sublabel }}</span>
         </div>
@@ -117,6 +118,9 @@ function onNodeClick(event: NodeMouseEvent) {
 }
 
 .kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 0.7rem;
   color: var(--ink-soft);
 }

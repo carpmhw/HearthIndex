@@ -177,6 +177,14 @@ def test_hosts_graph(client, world):
     assert not any(label.startswith("硬碟") for label in labels)
 
 
+def test_graph_device_nodes_carry_icon(client, world):
+    data, _, _ = _graph(client, "hosts")
+    icons = {n["label"]: n["icon"] for n in data["nodes"]}
+    assert icons["Proxmox-1"] == "hypervisor"
+    assert icons["VM-1"] == "vm"
+    assert icons["Homepage"] is None
+
+
 def test_exposure_graph(client, world):
     data, _, edges = _graph(client, "exposure")
     assert ("home.example.com", "home", None) in edges

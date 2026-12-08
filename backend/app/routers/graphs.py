@@ -6,8 +6,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db
+from app.icons import DeviceIcon
 from app.models import Device, DeviceType, Interface, IpAssignment, Network, Service, TunnelHostname
-from app.schemas import Ref
+from app.schemas import Ref, device_icon
 from app.services import addressing
 from app.services.devices import INACTIVE_STATUSES
 
@@ -26,6 +27,8 @@ class GraphNode(BaseModel):
     sublabel: str | None = None
     link: str
     group: str | None = None
+    # 只有設備節點有圖示（實際顯示的圖示）；服務、主機名稱等節點為 None
+    icon: DeviceIcon | None = None
 
 
 class GraphEdge(BaseModel):
@@ -61,6 +64,7 @@ class _Builder:
                 label=device.name,
                 sublabel=device.type.name,
                 link=f"/devices/{device.id}",
+                icon=device_icon(device),
             ),
         )
         if device.status in INACTIVE_STATUSES:

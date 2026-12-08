@@ -106,3 +106,26 @@ def test_can_host_defaults_false_and_is_editable(client):
     response = client.put(f"/api/device-types/{created['id']}", json={**created, "can_host": True})
     assert response.status_code == 200
     assert _types(client)["機櫃"]["can_host"] is True
+
+
+def test_seeded_types_have_icons(client):
+    types = _types(client)
+    assert types["路由器"]["icon"] == "router"
+    assert types["IoT"]["icon"] == "smart_home"
+
+
+def test_type_icon_defaults_to_generic_and_is_editable(client):
+    body = {"category_id": _category_id(client, "終端"), "name": "投影機"}
+    created = client.post("/api/device-types", json=body).json()
+    assert created["icon"] == "generic"
+    response = client.put(f"/api/device-types/{created['id']}", json={**created, "icon": "tv"})
+    assert response.status_code == 200
+    assert _types(client)["投影機"]["icon"] == "tv"
+
+
+def test_unknown_type_icon_is_422(client):
+    created = _types(client)["娛樂"]
+    response = client.put(f"/api/device-types/{created['id']}", json={**created, "icon": "rocket"})
+    assert response.status_code == 422
+    # Pydantic 驗證錯誤沿用 FastAPI 預設格式，前端由 loc 取得欄位名稱
+    assert response.json()["detail"][0]["loc"] == ["body", "icon"]

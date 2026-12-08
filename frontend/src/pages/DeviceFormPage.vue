@@ -17,7 +17,10 @@ import {
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
+import DeviceIcon from '../components/DeviceIcon.vue'
+import IconPicker from '../components/IconPicker.vue'
 import { useCatalog } from '../composables/useCatalog'
+import { DEVICE_ICONS, type DeviceIconKey } from '../utils/deviceIcons'
 import {
   CONFIDENCE_LABELS,
   POWER_SUPPLY_LABELS,
@@ -44,6 +47,8 @@ const locations = ref<string[]>([])
 // 「顯示全部」只是這次填表的切換，不記成偏好
 const showAllParents = ref(false)
 const showAllPower = ref(false)
+// 圖示選擇器預設收起，只顯示目前圖示；33 個選項在手機上很長
+const showIconPicker = ref(false)
 
 const form = reactive({
   name: '',
@@ -63,6 +68,8 @@ const form = reactive({
   confidence: 'unknown' as NonNullable<DeviceIn['confidence']>,
   attributes: {} as Record<string, unknown>,
   notes: '',
+  // null 表示跟隨類型圖示
+  icon_override: null as DeviceIconKey | null,
 })
 
 onMounted(async () => {
@@ -93,10 +100,15 @@ onMounted(async () => {
       confidence: d.confidence,
       attributes: { ...d.attributes },
       notes: d.notes ?? '',
+      icon_override: d.icon_override,
     })
   }
   loading.value = false
 })
+
+// 跟隨類型時顯示的圖示；尚未選類型時用一般設備。
+const typeIcon = computed<DeviceIconKey>(() => catalog.typeById(form.type_id)?.icon ?? 'generic')
+const shownIcon = computed<DeviceIconKey>(() => form.icon_override ?? typeIcon.value)
 
 const definitions = computed<FieldDefinition[]>(() => catalog.typeById(form.type_id)?.field_definitions ?? [])
 
@@ -237,6 +249,14 @@ async function save() {
           </NFormItem>
         </div>
 
+        <h2 class="section-title">圖示</h2>
+        <div class="icon-current">
+          <DeviceIcon :icon="shownIcon" :size="22" />
+          <span data-testid="icon-current">{{ form.icon_override ? DEVICE_ICONS[form.icon_override].label : `跟隨類型（${DEVICE_ICONS[typeIcon].label}）` }}</span>
+          <NButton size="small" @click="showIconPicker = !showIconPicker">{{ showIconPicker ? '收起' : '變更圖示' }}</NButton>
+        </div>
+        <IconPicker class="icon-picker-spaced" v-if="showIconPicker" v-model="form.icon_override" :follow-icon="typeIcon" />
+
         <h2 class="section-title">購買與保固</h2>
         <div class="grid">
           <NFormItem label="購買日精確度">
@@ -314,6 +334,10 @@ async function save() {
 </template>
 
 <style scoped>
+.icon-picker-spaced {
+  margin-bottom: 20px;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -325,6 +349,13 @@ async function save() {
   flex-direction: column;
   gap: 6px;
   width: 100%;
+}
+
+.icon-current {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
 }
 
 .section-title {

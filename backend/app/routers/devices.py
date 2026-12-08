@@ -22,10 +22,12 @@ from app.schemas import (
     DeviceDetailOut,
     DeviceIn,
     DeviceOut,
+    DeviceRef,
     DeviceStatus,
     Ref,
     RenewalRef,
     device_fields,
+    device_icon,
 )
 from app.services import attachments as attachment_service
 from app.services import devices as device_service
@@ -81,10 +83,16 @@ def device_detail(db: Session, device: Device) -> DeviceDetailOut:
         **device_fields(device, lambda i: db.get(Device, i), scanning.get_settings(db).cidrs),
         parent_chain=chain,
         children=[
-            DeviceChild(id=c.id, name=c.name, type_name=c.type.name, attributes=c.attributes)
+            DeviceChild(
+                id=c.id,
+                name=c.name,
+                icon=device_icon(c),
+                type_name=c.type.name,
+                attributes=c.attributes,
+            )
             for c in children
         ],
-        powered_devices=[Ref(id=p.id, name=p.name) for p in powered],
+        powered_devices=[DeviceRef(id=p.id, name=p.name, icon=device_icon(p)) for p in powered],
         renewals=[
             RenewalRef(id=r.id, name=r.name, kind=r.kind, due_date=r.due_date)
             for r in db.scalars(
@@ -103,6 +111,8 @@ def apply_device_input(db: Session, device: Device, body: DeviceIn) -> None:
         db, device.id, body.installed_in_id, body.power_supply, body.power_source_id
     )
     data = body.model_dump()
+    # 輸入欄位叫 icon_override 以區分「實際顯示的 icon」，存入模型的 icon 欄
+    data["icon"] = data.pop("icon_override")
     data["attributes"] = device_service.validate_attributes(device_type, body.attributes)
     data["purchase_date"] = device_service.normalize_purchase_date(
         body.purchase_date, body.purchase_date_precision

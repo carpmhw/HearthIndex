@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, get_or_404
 from app.errors import AppError
+from app.icons import DeviceIcon
 from app.models import Device, DeviceCategory, DeviceType
 
 router = APIRouter(tags=["device-types"])
@@ -38,6 +39,7 @@ class DeviceTypeIn(BaseModel):
     can_host: bool = False
     field_definitions: list[FieldDefinition] = []
     sort_order: int = 0
+    icon: DeviceIcon = "generic"
 
     # 同一類型內欄位識別鍵不可重複，否則設備屬性會互相覆蓋。
     @model_validator(mode="after")
@@ -58,6 +60,7 @@ class DeviceTypeOut(BaseModel):
     can_host: bool
     field_definitions: list[FieldDefinition]
     sort_order: int
+    icon: DeviceIcon
     device_count: int = 0
 
 
