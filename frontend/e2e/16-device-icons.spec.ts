@@ -20,7 +20,7 @@ test('設備圖示跟隨類型，單一設備可另外指定並改回', async ({
   await expect(page.getByTestId('icon-current')).toHaveText('跟隨類型（智慧家居）')
   await page.getByRole('button', { name: '變更圖示' }).click()
   await page.locator('[data-icon-choice="doorbell"]').click()
-  await page.getByRole('button', { name: '儲存' }).click()
+  await page.getByRole('button', { name: '儲存', exact: true }).click()
   await expect(page).toHaveURL(`/devices/${bell.id}`)
   await expect(page.locator('.page-head [data-icon]')).toHaveAttribute('data-icon', 'doorbell')
 
@@ -31,7 +31,7 @@ test('設備圖示跟隨類型，單一設備可另外指定並改回', async ({
   await page.goto(`/devices/${bell.id}/edit`)
   await page.getByRole('button', { name: '變更圖示' }).click()
   await page.locator('[data-icon-choice="follow"]').click()
-  await page.getByRole('button', { name: '儲存' }).click()
+  await page.getByRole('button', { name: '儲存', exact: true }).click()
   await expect(page).toHaveURL(`/devices/${bell.id}`)
   await page.goto('/devices')
   await expect(rowIcon(page, '圖示門鈴')).toHaveAttribute('data-icon', 'smart_home')
