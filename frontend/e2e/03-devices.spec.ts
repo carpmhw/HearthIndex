@@ -28,7 +28,8 @@ test('新增、搜尋與刪除設備', async ({ page }) => {
   await page.getByRole('link', { name: '書房 NAS' }).click()
   await page.getByRole('button', { name: '刪除' }).first().click()
   await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click()
-  await expect(page).toHaveURL('/devices')
+  // 回到清單時會還原剛才的搜尋關鍵字（瀏覽期間保留篩選），所以網址可能帶 ?q=
+  await expect(page).toHaveURL(/\/devices(\?|$)/)
   await expect(page.getByText('書房 NAS')).toHaveCount(0)
 })
 

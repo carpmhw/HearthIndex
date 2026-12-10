@@ -14,12 +14,14 @@ import {
   NSwitch,
   useMessage,
 } from 'naive-ui'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import DeviceIcon from '../components/DeviceIcon.vue'
+import DeviceSequenceNav from '../components/DeviceSequenceNav.vue'
 import IconPicker from '../components/IconPicker.vue'
 import { useCatalog } from '../composables/useCatalog'
+import { deviceListSession } from '../deviceListSession'
 import { DEVICE_ICONS, type DeviceIconKey } from '../utils/deviceIcons'
 import {
   CONFIDENCE_LABELS,
@@ -80,31 +82,47 @@ onMounted(async () => {
   ])
   allDevices.value = devices
   locations.value = locs
-  if (props.id) {
-    const d = await unwrap(api.GET('/api/devices/{device_id}', { params: { path: { device_id: props.id } } }))
-    Object.assign(form, {
-      name: d.name,
-      type_id: d.type_id,
-      installed_in_id: d.installed_in?.id ?? null,
-      power_supply: d.power_supply,
-      power_source_id: d.power_source?.id ?? null,
-      model: d.model ?? '',
-      serial_number: d.serial_number ?? '',
-      location: d.location ?? '',
-      status: d.status,
-      purchase_date: isoDateToTimestamp(d.purchase_date),
-      purchase_date_precision: d.purchase_date_precision,
-      purchase_source: d.purchase_source ?? '',
-      price: d.price,
-      warranty_expires_on: isoDateToTimestamp(d.warranty_expires_on),
-      confidence: d.confidence,
-      attributes: { ...d.attributes },
-      notes: d.notes ?? '',
-      icon_override: d.icon_override,
-    })
-  }
+  if (props.id) await loadDevice(props.id)
   loading.value = false
 })
+
+// 「儲存並編輯下一台」會在同一個頁面元件換成另一台，需重新載入表單並清掉上一台的錯誤與展開狀態。
+watch(
+  () => props.id,
+  async (id) => {
+    if (!id) return
+    fieldError.value = null
+    showIconPicker.value = false
+    loading.value = true
+    await loadDevice(id)
+    loading.value = false
+  },
+)
+
+// 依目前設備把表單填好；尚未改過的欄位也一律覆寫，避免殘留上一台的值。
+async function loadDevice(id: number) {
+  const d = await unwrap(api.GET('/api/devices/{device_id}', { params: { path: { device_id: id } } }))
+  Object.assign(form, {
+    name: d.name,
+    type_id: d.type_id,
+    installed_in_id: d.installed_in?.id ?? null,
+    power_supply: d.power_supply,
+    power_source_id: d.power_source?.id ?? null,
+    model: d.model ?? '',
+    serial_number: d.serial_number ?? '',
+    location: d.location ?? '',
+    status: d.status,
+    purchase_date: isoDateToTimestamp(d.purchase_date),
+    purchase_date_precision: d.purchase_date_precision,
+    purchase_source: d.purchase_source ?? '',
+    price: d.price,
+    warranty_expires_on: isoDateToTimestamp(d.warranty_expires_on),
+    confidence: d.confidence,
+    attributes: { ...d.attributes },
+    notes: d.notes ?? '',
+    icon_override: d.icon_override,
+  })
+}
 
 // 跟隨類型時顯示的圖示；尚未選類型時用一般設備。
 const typeIcon = computed<DeviceIconKey>(() => catalog.typeById(form.type_id)?.icon ?? 'generic')
@@ -164,8 +182,11 @@ function payload(): DeviceIn {
   }
 }
 
-// 儲存後前往設備頁；欄位錯誤標在欄位上。
-async function save() {
+// 目前設備在清單結果中的位置；不在結果中（或新增設備）時為 null，「儲存並編輯下一台」停用。
+const position = computed(() => (props.id ? deviceListSession.neighbors(props.id) : null))
+
+// 儲存後前往設備頁；thenNext 時改為開啟清單結果中下一台的編輯頁。欄位錯誤標在欄位上，失敗時留在原頁。
+async function save(thenNext = false) {
   fieldError.value = null
   if (!form.type_id) {
     fieldError.value = { field: 'type_id', message: '請選擇類型' }
@@ -178,7 +199,8 @@ async function save() {
       ? await unwrap(api.PUT('/api/devices/{device_id}', { params: { path: { device_id: props.id } }, body }))
       : await unwrap(api.POST('/api/devices', { body }))
     message.success(props.id ? '已儲存' : '已新增設備')
-    router.push(`/devices/${saved.id}`)
+    const next = thenNext ? position.value?.next : null
+    router.push(next ? `/devices/${next}/edit` : `/devices/${saved.id}`)
   } catch (e) {
     if (!(e instanceof ApiError)) throw e
     fieldError.value = { field: e.field, message: e.message }
@@ -191,11 +213,12 @@ async function save() {
 
 <template>
   <div class="stack">
+    <DeviceSequenceNav v-if="id" :device-id="id" />
     <div class="page-head">
       <h1 class="page-title">{{ id ? '編輯設備' : '新增設備' }}</h1>
     </div>
     <NSkeleton v-if="loading" text :repeat="8" />
-    <form v-else class="panel" @submit.prevent="save">
+    <form v-else class="panel" @submit.prevent="save()">
       <NForm label-placement="top">
         <div class="grid">
           <NFormItem label="名稱" required :feedback="feedback('name')" :validation-status="status('name')">
@@ -225,7 +248,7 @@ async function save() {
             />
           </NFormItem>
           <NFormItem label="型號">
-            <NInput v-model:value="form.model" />
+            <NInput v-model:value="form.model" :input-props="{ name: 'model' }" />
           </NFormItem>
           <NFormItem label="序號">
             <NInput v-model:value="form.serial_number" :input-props="{ name: 'serial_number' }" />
@@ -328,6 +351,7 @@ async function save() {
       <div class="actions">
         <NButton @click="router.back()">取消</NButton>
         <NButton type="primary" attr-type="submit" :loading="saving">{{ id ? '儲存' : '新增設備' }}</NButton>
+        <NButton v-if="id" :disabled="!position?.next" :loading="saving" @click="save(true)">儲存並編輯下一台</NButton>
       </div>
     </form>
   </div>

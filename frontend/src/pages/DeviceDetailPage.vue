@@ -4,12 +4,14 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, toApiError, unwrap, type Schemas } from '../api/client'
 import DeviceIcon from '../components/DeviceIcon.vue'
+import DeviceSequenceNav from '../components/DeviceSequenceNav.vue'
 import AddressTape from '../components/AddressTape.vue'
 import InterfaceDialog from '../components/InterfaceDialog.vue'
 import IpAssignmentDialog from '../components/IpAssignmentDialog.vue'
 import PresenceBadge from '../components/PresenceBadge.vue'
 import { useCatalog } from '../composables/useCatalog'
 import { useIsMobile } from '../composables/useIsMobile'
+import { deviceListSession } from '../deviceListSession'
 import {
   CONFIDENCE_LABELS,
   CONNECTION_LABELS,
@@ -146,6 +148,7 @@ function confirmDelete() {
         return
       }
       message.success('已刪除')
+      deviceListSession.removeFromSequence(props.id)
       router.push('/devices')
     },
   })
@@ -181,6 +184,7 @@ function deleteAssignment(target: Assignment) {
 <template>
   <NSkeleton v-if="!device" text :repeat="8" />
   <div v-else class="stack">
+    <DeviceSequenceNav :device-id="device.id" show-steps />
     <nav v-if="device.parent_chain.length" class="crumbs muted" aria-label="安裝位置">
       <template v-for="p in device.parent_chain" :key="p.id">
         <RouterLink :to="`/devices/${p.id}`">{{ p.name }}</RouterLink>

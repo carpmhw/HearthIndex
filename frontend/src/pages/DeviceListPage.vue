@@ -8,6 +8,7 @@ import AddressTape from '../components/AddressTape.vue'
 import PresenceBadge from '../components/PresenceBadge.vue'
 import { useCatalog } from '../composables/useCatalog'
 import { useIsMobile } from '../composables/useIsMobile'
+import { DEFAULT_FILTERS, deviceListSession } from '../deviceListSession'
 import { STATUS_LABELS, toOptions } from '../utils/format'
 
 type Device = Schemas['DeviceOut']
@@ -19,17 +20,15 @@ const catalog = useCatalog()
 const devices = ref<Device[] | null>(null)
 const locations = ref<string[]>([])
 
-const filters = reactive({
-  q: typeof route.query.q === 'string' ? route.query.q : '',
-  category_id: null as number | null,
-  type_id: null as number | null,
-  status: [] as Device['status'][],
-  location: null as string | null,
-  include_inactive: false,
-})
+// 初始條件：網址帶關鍵字（例如首頁搜尋）時只套關鍵字、其他條件清空；否則還原本次瀏覽期間上次的條件。
+const filters = reactive(
+  typeof route.query.q === 'string' ? { ...DEFAULT_FILTERS, q: route.query.q } : deviceListSession.loadFilters(),
+)
 
 // 依目前篩選條件向後端查詢；搜尋與篩選都在後端完成，前端不重複實作比對規則。
+// 每次查詢都保存條件與結果順序，詳情頁、編輯頁依這個順序提供上一台／下一台。
 async function load() {
+  deviceListSession.saveFilters({ ...filters, status: [...filters.status] })
   devices.value = await unwrap(
     api.GET('/api/devices', {
       params: {
@@ -44,6 +43,7 @@ async function load() {
       },
     }),
   )
+  deviceListSession.saveSequence(devices.value.map((d) => d.id))
 }
 
 let timer: number | undefined
@@ -60,7 +60,14 @@ watch(
 )
 watch(() => [filters.category_id, filters.type_id, filters.status, filters.location, filters.include_inactive], load, { deep: true })
 
+// 清除篩選：恢復預設並刪除保存的條件；之後的查詢會再以預設條件保存。
+function clearFilters() {
+  deviceListSession.clearFilters()
+  Object.assign(filters, { ...DEFAULT_FILTERS, status: [] })
+}
+
 onMounted(async () => {
+  if (filters.q && route.query.q !== filters.q) router.replace({ query: { q: filters.q } })
   await Promise.all([catalog.reload(), load(), unwrap(api.GET('/api/devices/locations')).then((l) => (locations.value = l))])
 })
 
@@ -135,6 +142,7 @@ const columns = computed<DataTableColumns<Device>>(() => [
         <NSwitch v-model:value="filters.include_inactive" size="small" :disabled="filters.status.length > 0" />
         顯示已淘汰／已轉出
       </label>
+      <NButton quaternary size="small" @click="clearFilters">清除篩選</NButton>
     </div>
 
     <NSkeleton v-if="!devices" text :repeat="6" />
