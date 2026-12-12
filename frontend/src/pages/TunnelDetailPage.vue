@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { NButton, NSkeleton, NTag, useDialog } from 'naive-ui'
+import { ChevronBackOutline } from '@vicons/ionicons5'
+import { NButton, NIcon, NSkeleton, NTag, useDialog } from 'naive-ui'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../api/client'
@@ -68,64 +69,78 @@ function removeHostname(h: Hostname) {
 </script>
 
 <template>
-  <NSkeleton v-if="!tunnel" text :repeat="6" />
-  <div v-else class="stack">
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">{{ tunnel.name }}</h1>
-        <div class="muted">Cloudflare Tunnel<template v-if="tunnel.modified_at">，設定修改於 {{ formatDateTime(tunnel.modified_at) }}</template></div>
+  <!-- 回到清單的目的地固定，不依賴瀏覽紀錄；從服務、書籤或其他頁進入都回到同一份清單，載入中也可使用 -->
+  <div class="stack">
+    <RouterLink to="/tunnels" class="back">
+      <NIcon :component="ChevronBackOutline" />
+      回到清單
+    </RouterLink>
+    <NSkeleton v-if="!tunnel" text :repeat="6" />
+    <template v-else>
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">{{ tunnel.name }}</h1>
+          <div class="muted">Cloudflare Tunnel<template v-if="tunnel.modified_at">，設定修改於 {{ formatDateTime(tunnel.modified_at) }}</template></div>
+        </div>
+        <div class="actions">
+          <NButton @click="editing = true">編輯</NButton>
+          <NButton type="error" ghost @click="remove">刪除</NButton>
+        </div>
       </div>
-      <div class="actions">
-        <NButton @click="editing = true">編輯</NButton>
-        <NButton type="error" ghost @click="remove">刪除</NButton>
-      </div>
-    </div>
 
-    <section class="panel">
-      <dl class="facts">
-        <div><dt>cloudflared 執行主機</dt><dd><RouterLink :to="`/devices/${tunnel.host.id}`">{{ tunnel.host.name }}</RouterLink></dd></div>
-        <div><dt>Tunnel ID</dt><dd class="mono">{{ tunnel.tunnel_uuid ?? '—' }}</dd></div>
-        <div><dt>設定方式</dt><dd>{{ TUNNEL_CONFIG_LABELS[tunnel.config_method] }}</dd></div>
-        <div><dt>安裝方式</dt><dd>{{ DEPLOY_LABELS[tunnel.install_method] }}</dd></div>
-        <div><dt>建立日</dt><dd>{{ tunnel.created_on ?? '—' }}</dd></div>
-        <div><dt>憑證存放位置</dt><dd>{{ tunnel.credentials_location ?? '—' }}</dd></div>
-      </dl>
-      <p v-if="tunnel.notes" class="notes">{{ tunnel.notes }}</p>
-    </section>
+      <section class="panel">
+        <dl class="facts">
+          <div><dt>cloudflared 執行主機</dt><dd><RouterLink :to="`/devices/${tunnel.host.id}`">{{ tunnel.host.name }}</RouterLink></dd></div>
+          <div><dt>Tunnel ID</dt><dd class="mono">{{ tunnel.tunnel_uuid ?? '—' }}</dd></div>
+          <div><dt>設定方式</dt><dd>{{ TUNNEL_CONFIG_LABELS[tunnel.config_method] }}</dd></div>
+          <div><dt>安裝方式</dt><dd>{{ DEPLOY_LABELS[tunnel.install_method] }}</dd></div>
+          <div><dt>建立日</dt><dd>{{ tunnel.created_on ?? '—' }}</dd></div>
+          <div><dt>憑證存放位置</dt><dd>{{ tunnel.credentials_location ?? '—' }}</dd></div>
+        </dl>
+        <p v-if="tunnel.notes" class="notes">{{ tunnel.notes }}</p>
+      </section>
 
-    <section class="panel" aria-labelledby="hosts-title">
-      <div class="section-head">
-        <h2 id="hosts-title" class="section-title">公開網址</h2>
-        <NButton size="small" @click="hostnameDialog = { show: true, target: null }">新增公開網址</NButton>
-      </div>
-      <p v-if="tunnel.hostnames.length === 0" class="muted">尚無公開網址。</p>
-      <ul class="hosts" data-testid="hostname-list">
-        <li v-for="h in tunnel.hostnames" :key="h.id">
-          <div class="host-head">
-            <a :href="`https://${h.hostname}`" target="_blank" rel="noopener" class="hostname">{{ h.hostname }}</a>
-            <NTag v-if="h.access_protected" size="small" type="success" :bordered="false">Access 保護</NTag>
-            <span class="muted small">內部位址 {{ h.internal_address }}</span>
-            <span class="spacer" />
-            <NButton size="tiny" quaternary @click="hostnameDialog = { show: true, target: h }">編輯</NButton>
-            <NButton size="tiny" quaternary type="error" @click="removeHostname(h)">刪除</NButton>
-          </div>
-          <ol class="path" aria-label="對外路徑" data-testid="exposure-path">
-            <li v-for="seg in paths[h.id] ?? []" :key="`${seg.kind}-${seg.id}`">
-              <RouterLink :to="seg.link">{{ seg.label }}</RouterLink>
-            </li>
-          </ol>
-        </li>
-      </ul>
-    </section>
+      <section class="panel" aria-labelledby="hosts-title">
+        <div class="section-head">
+          <h2 id="hosts-title" class="section-title">公開網址</h2>
+          <NButton size="small" @click="hostnameDialog = { show: true, target: null }">新增公開網址</NButton>
+        </div>
+        <p v-if="tunnel.hostnames.length === 0" class="muted">尚無公開網址。</p>
+        <ul class="hosts" data-testid="hostname-list">
+          <li v-for="h in tunnel.hostnames" :key="h.id">
+            <div class="host-head">
+              <a :href="`https://${h.hostname}`" target="_blank" rel="noopener" class="hostname">{{ h.hostname }}</a>
+              <NTag v-if="h.access_protected" size="small" type="success" :bordered="false">Access 保護</NTag>
+              <span class="muted small">內部位址 {{ h.internal_address }}</span>
+              <span class="spacer" />
+              <NButton size="tiny" quaternary @click="hostnameDialog = { show: true, target: h }">編輯</NButton>
+              <NButton size="tiny" quaternary type="error" @click="removeHostname(h)">刪除</NButton>
+            </div>
+            <ol class="path" aria-label="對外路徑" data-testid="exposure-path">
+              <li v-for="seg in paths[h.id] ?? []" :key="`${seg.kind}-${seg.id}`">
+                <RouterLink :to="seg.link">{{ seg.label }}</RouterLink>
+              </li>
+            </ol>
+          </li>
+        </ul>
+      </section>
 
-    <SnapshotPanel owner="tunnel" :owner-id="tunnel.id" @saved="load" />
+      <SnapshotPanel owner="tunnel" :owner-id="tunnel.id" @saved="load" />
 
-    <TunnelDialog v-model:show="editing" :tunnel="tunnel" :devices="devices" @saved="load" />
-    <HostnameDialog v-model:show="hostnameDialog.show" :tunnel-id="tunnel.id" :hostname="hostnameDialog.target" :services="services" :sites="sites" @saved="load" />
+      <TunnelDialog v-model:show="editing" :tunnel="tunnel" :devices="devices" @saved="load" />
+      <HostnameDialog v-model:show="hostnameDialog.show" :tunnel-id="tunnel.id" :hostname="hostnameDialog.target" :services="services" :sites="sites" @saved="load" />
+    </template>
   </div>
 </template>
 
 <style scoped>
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
+}
+
 .actions {
   display: flex;
   gap: 8px;

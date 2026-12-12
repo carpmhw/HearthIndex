@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import ServiceDialog from '../components/ServiceDialog.vue'
+import { DEFAULT_SERVICE_FILTERS, serviceListSession } from '../serviceListSession'
 import { DEPLOY_LABELS, EXPOSURE_LABELS, toOptions } from '../utils/format'
 
 type Service = Schemas['ServiceOut']
@@ -14,18 +15,19 @@ const devices = ref<Schemas['DeviceOut'][]>([])
 const dialog = ref(false)
 // 最近一次查詢失敗的訊息；成功後清空。失敗時保留篩選，使用者可重試或修改條件
 const loadError = ref<string | null>(null)
-const filters = reactive({
-  q: '',
-  host_device_id: null as number | null,
-  deploy_method: null as Service['deploy_method'] | null,
-  exposure: null as Service['exposure'] | null,
-})
+// 初始條件先從本分頁保存的紀錄還原，再以它查詢；返回、重新整理與側欄重入都會回到上次的條件
+const filters = reactive(serviceListSession.loadFilters())
+// 每次查詢遞增；只有最近一次送出的請求可以更新結果與保存的順序，較慢的舊回應直接丟棄
+let latest = 0
 
 // 依篩選條件查詢服務；這裡是頁面與 API 的邊界，失敗時改顯示錯誤與重試，而不是讓清單停在載入中。
+// 送出前保存條件，成功後保存結果順序，供服務明細逐筆導覽；失敗時保留上次成功的順序。
 async function load() {
+  const request = ++latest
+  serviceListSession.saveFilters({ ...filters })
   loadError.value = null
   try {
-    services.value = await unwrap(
+    const result = await unwrap(
       api.GET('/api/services', {
         params: {
           query: {
@@ -37,7 +39,11 @@ async function load() {
         },
       }),
     )
+    if (request !== latest) return
+    services.value = result
+    serviceListSession.saveSequence(result.map((s) => s.id))
   } catch (e) {
+    if (request !== latest) return
     loadError.value = e instanceof ApiError ? e.message : '無法連線到伺服器'
   }
 }
@@ -45,9 +51,10 @@ async function load() {
 // 是否有任何搜尋或篩選條件；用來區分「完全沒有紀錄」與「查無符合」
 const filtering = computed(() => !!filters.q.trim() || filters.host_device_id !== null || filters.deploy_method !== null || filters.exposure !== null)
 
-// 清除搜尋與篩選，回到全部服務
+// 清除搜尋與篩選並刪除保存的條件與舊順序；條件改變會觸發重查，再以預設條件保存新的結果順序
 function clearFilters() {
-  Object.assign(filters, { q: '', host_device_id: null, deploy_method: null, exposure: null })
+  serviceListSession.clear()
+  Object.assign(filters, DEFAULT_SERVICE_FILTERS)
 }
 
 watch(filters, load, { deep: true })
@@ -72,6 +79,7 @@ const hostOptions = computed(() => devices.value.map((d) => ({ label: d.name, va
       <NSelect v-model:value="filters.host_device_id" :options="hostOptions" data-control-label="執行主機" placeholder="執行主機" clearable filterable class="filter" />
       <NSelect v-model:value="filters.deploy_method" :options="toOptions(DEPLOY_LABELS)" data-control-label="部署方式" placeholder="部署方式" clearable class="filter" />
       <NSelect v-model:value="filters.exposure" :options="toOptions(EXPOSURE_LABELS)" data-control-label="對外方式" placeholder="對外方式" clearable class="filter" />
+      <NButton v-if="filtering" quaternary @click="clearFilters">清除篩選</NButton>
     </div>
 
     <div v-if="loadError" class="panel state" role="alert" data-testid="services-error">

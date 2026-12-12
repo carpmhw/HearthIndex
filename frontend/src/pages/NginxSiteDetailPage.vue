@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { NButton, NSkeleton, useDialog, useMessage } from 'naive-ui'
+import { ChevronBackOutline } from '@vicons/ionicons5'
+import { NButton, NIcon, NSkeleton, useDialog, useMessage } from 'naive-ui'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
@@ -49,33 +50,47 @@ function remove() {
 </script>
 
 <template>
-  <NSkeleton v-if="!site" text :repeat="6" />
-  <div v-else class="stack">
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">{{ site.server_name }}:{{ site.listen_port }}</h1>
-        <div class="muted">Nginx 站台<template v-if="site.modified_at">，設定修改於 {{ formatDateTime(site.modified_at) }}</template></div>
+  <!-- 回到清單的目的地固定，不依賴瀏覽紀錄；從服務、書籤或其他頁進入都回到同一份清單，載入中也可使用 -->
+  <div class="stack">
+    <RouterLink to="/nginx-sites" class="back">
+      <NIcon :component="ChevronBackOutline" />
+      回到清單
+    </RouterLink>
+    <NSkeleton v-if="!site" text :repeat="6" />
+    <template v-else>
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">{{ site.server_name }}:{{ site.listen_port }}</h1>
+          <div class="muted">Nginx 站台<template v-if="site.modified_at">，設定修改於 {{ formatDateTime(site.modified_at) }}</template></div>
+        </div>
+        <div class="actions">
+          <NButton @click="editing = true">編輯</NButton>
+          <NButton type="error" ghost @click="remove">刪除</NButton>
+        </div>
       </div>
-      <div class="actions">
-        <NButton @click="editing = true">編輯</NButton>
-        <NButton type="error" ghost @click="remove">刪除</NButton>
-      </div>
-    </div>
-    <section class="panel">
-      <dl class="facts">
-        <div><dt>執行主機</dt><dd><RouterLink :to="`/devices/${site.host.id}`">{{ site.host.name }}</RouterLink></dd></div>
-        <div><dt>upstream 服務</dt><dd><RouterLink v-if="site.upstream" :to="`/services/${site.upstream.id}`">{{ site.upstream.name }}</RouterLink><template v-else>未設定</template></dd></div>
-        <div><dt>SSL 憑證來源</dt><dd>{{ SSL_LABELS[site.ssl_source] }}</dd></div>
-        <div><dt>設定檔路徑</dt><dd class="mono">{{ site.config_path ?? '—' }}</dd></div>
-      </dl>
-      <p v-if="site.notes" class="notes">{{ site.notes }}</p>
-    </section>
-    <SnapshotPanel owner="nginx" :owner-id="site.id" @saved="load" />
-    <NginxSiteDialog v-model:show="editing" :site="site" :devices="devices" :services="services" @saved="(s) => (site = s)" />
+      <section class="panel">
+        <dl class="facts">
+          <div><dt>執行主機</dt><dd><RouterLink :to="`/devices/${site.host.id}`">{{ site.host.name }}</RouterLink></dd></div>
+          <div><dt>upstream 服務</dt><dd><RouterLink v-if="site.upstream" :to="`/services/${site.upstream.id}`">{{ site.upstream.name }}</RouterLink><template v-else>未設定</template></dd></div>
+          <div><dt>SSL 憑證來源</dt><dd>{{ SSL_LABELS[site.ssl_source] }}</dd></div>
+          <div><dt>設定檔路徑</dt><dd class="mono">{{ site.config_path ?? '—' }}</dd></div>
+        </dl>
+        <p v-if="site.notes" class="notes">{{ site.notes }}</p>
+      </section>
+      <SnapshotPanel owner="nginx" :owner-id="site.id" @saved="load" />
+      <NginxSiteDialog v-model:show="editing" :site="site" :devices="devices" :services="services" @saved="(s) => (site = s)" />
+    </template>
   </div>
 </template>
 
 <style scoped>
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
+}
+
 .actions {
   display: flex;
   gap: 8px;
