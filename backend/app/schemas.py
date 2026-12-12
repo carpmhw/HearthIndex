@@ -155,8 +155,19 @@ class RenewalRef(Ref):
     due_date: date
 
 
+# 非實體設備的供電推導結果：host＝沿「安裝於」找到的第一台實體設備，附上它的供電方式與供電設備；
+# provider＝上層全是非實體設備（例如雲端廠商），host 為最上層；none＝沒有安裝於。
+class InheritedPower(BaseModel):
+    kind: Literal["host", "provider", "none"]
+    host: Ref | None
+    power_supply: PowerSupply | None
+    power_source: Ref | None
+
+
 class DeviceDetailOut(DeviceOut):
     parent_chain: list[Ref]
+    # 只有非實體設備有值；實體設備的供電看自己的 power_supply／power_source
+    inherited_power: InheritedPower | None
     children: list[DeviceChild]
     powered_devices: list[DeviceRef]
     renewals: list[RenewalRef]

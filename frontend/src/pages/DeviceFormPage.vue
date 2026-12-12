@@ -129,6 +129,8 @@ const typeIcon = computed<DeviceIconKey>(() => catalog.typeById(form.type_id)?.i
 const shownIcon = computed<DeviceIconKey>(() => form.icon_override ?? typeIcon.value)
 
 const definitions = computed<FieldDefinition[]>(() => catalog.typeById(form.type_id)?.field_definitions ?? [])
+// 非實體類型（虛擬機、VPS…）的供電跟隨宿主，表單不顯示供電欄位；尚未選類型時照常顯示
+const hasOwnPower = computed(() => catalog.typeById(form.type_id)?.is_physical ?? true)
 
 // 把候選設備轉成選項；目前已選的設備即使被篩掉也補回，避免選單只顯示原始 id。
 function deviceOptions(candidates: Schemas['DeviceOut'][], currentId: number | null) {
@@ -172,11 +174,13 @@ function status(field: string) {
 
 // 組出 API 主體：空字串交給後端轉成未填，日期轉回 YYYY-MM-DD；
 // 供電方式不是 UPS 時不送供電設備，避免切換後殘留舊值被後端拒絕。
+// 非實體類型一律送出不詳且無供電設備；表單裡原本選的值保留，改回實體類型時仍在。
 function payload(): DeviceIn {
   return {
     ...form,
     type_id: form.type_id as number,
-    power_source_id: form.power_supply === 'ups' ? form.power_source_id : null,
+    power_supply: hasOwnPower.value ? form.power_supply : 'unknown',
+    power_source_id: hasOwnPower.value && form.power_supply === 'ups' ? form.power_source_id : null,
     purchase_date: timestampToIsoDate(form.purchase_date),
     warranty_expires_on: timestampToIsoDate(form.warranty_expires_on),
   }
@@ -259,12 +263,12 @@ async function save(thenNext = false) {
               <NCheckbox v-model:checked="showAllParents" size="small">顯示全部設備</NCheckbox>
             </div>
           </NFormItem>
-          <NFormItem label="供電方式">
+          <NFormItem v-if="hasOwnPower" label="供電方式">
             <NRadioGroup v-model:value="form.power_supply">
               <NRadioButton v-for="o in toOptions(POWER_SUPPLY_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
             </NRadioGroup>
           </NFormItem>
-          <NFormItem v-if="form.power_supply === 'ups'" label="供電設備" :feedback="feedback('power_source_id')" :validation-status="status('power_source_id')">
+          <NFormItem v-if="hasOwnPower && form.power_supply === 'ups'" label="供電設備" :feedback="feedback('power_source_id')" :validation-status="status('power_source_id')">
             <div class="picker">
               <NSelect v-model:value="form.power_source_id" :options="powerOptions" filterable clearable placeholder="接在哪台 UPS" data-testid="power-source-select" />
               <NCheckbox v-model:checked="showAllPower" size="small">顯示全部設備</NCheckbox>

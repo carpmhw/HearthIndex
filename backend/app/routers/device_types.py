@@ -2,7 +2,7 @@ from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -179,12 +179,20 @@ def create_type(body: DeviceTypeIn, db: DbSession) -> DeviceTypeOut:
 
 
 # 欄位定義整批取代：移除的欄位在設備上的舊值保留不動（只是不再驗證與編輯）。
+# 更新類型。實體改為非實體時，該類型設備的供電改為跟隨宿主：同一交易內清除供電方式與供電設備。
 @router.put("/device-types/{type_id}", response_model=DeviceTypeOut)
 def update_type(type_id: int, body: DeviceTypeIn, db: DbSession) -> DeviceTypeOut:
     device_type = get_or_404(db, DeviceType, type_id, "類型")
     _ensure_category(db, body.category_id)
+    becomes_virtual = device_type.is_physical and not body.is_physical
     for key, value in body.model_dump().items():
         setattr(device_type, key, value)
+    if becomes_virtual:
+        db.execute(
+            update(Device)
+            .where(Device.type_id == device_type.id)
+            .values(power_supply="unknown", power_source_id=None)
+        )
     _commit_unique(db, "類型")
     return _type_out(device_type, _device_counts(db))
 

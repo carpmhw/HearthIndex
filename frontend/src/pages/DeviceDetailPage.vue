@@ -38,6 +38,8 @@ const catalog = useCatalog()
 const isMobile = useIsMobile()
 
 const device = ref<Schemas['DeviceOverviewOut'] | null>(null)
+// 非實體設備由後端推導的供電（跟隨宿主／由上層提供／未指定宿主）；實體設備為 null
+const inherited = computed(() => device.value?.inherited_power ?? null)
 const devices = ref<Schemas['DeviceOut'][]>([])
 const interfaceDialog = ref({ show: false, target: null as InterfaceOut | null })
 const ipDialog = ref({ show: false, interfaceId: 0, target: null as Assignment | null })
@@ -283,7 +285,16 @@ function deleteAssignment(target: Assignment) {
         <div><dt>購買來源</dt><dd>{{ device.purchase_source ?? '—' }}</dd></div>
         <div><dt>價格</dt><dd>{{ device.price ?? '—' }}</dd></div>
         <div><dt>保固到期</dt><dd>{{ device.warranty_expires_on ?? '—' }}</dd></div>
-        <div><dt>供電來源</dt><dd data-testid="power-supply"><RouterLink v-if="device.power_source" :to="`/devices/${device.power_source.id}`">{{ device.power_source.name }}</RouterLink><template v-else>{{ POWER_SUPPLY_LABELS[device.power_supply] }}</template></dd></div>
+        <div>
+          <dt>供電來源</dt>
+          <!-- 非實體設備顯示後端沿「安裝於」推導的結果；文字與連結寫在同一行，避免換行變成多餘空白 -->
+          <dd v-if="inherited" data-testid="power-supply">
+            <template v-if="inherited.kind === 'host' && inherited.host">跟隨宿主 <RouterLink :to="`/devices/${inherited.host.id}`">{{ inherited.host.name }}</RouterLink>（<template v-if="inherited.power_source">UPS：<RouterLink :to="`/devices/${inherited.power_source.id}`">{{ inherited.power_source.name }}</RouterLink></template><template v-else>{{ POWER_SUPPLY_LABELS[inherited.power_supply ?? 'unknown'] }}</template>）</template>
+            <template v-else-if="inherited.kind === 'provider' && inherited.host">由 <RouterLink :to="`/devices/${inherited.host.id}`">{{ inherited.host.name }}</RouterLink> 提供</template>
+            <template v-else>未指定宿主</template>
+          </dd>
+          <dd v-else data-testid="power-supply"><RouterLink v-if="device.power_source" :to="`/devices/${device.power_source.id}`">{{ device.power_source.name }}</RouterLink><template v-else>{{ POWER_SUPPLY_LABELS[device.power_supply] }}</template></dd>
+        </div>
         <div v-for="attr in definedAttributes" :key="attr.label"><dt>{{ attr.label }}</dt><dd>{{ attr.value }}</dd></div>
       </dl>
       <template v-if="otherAttributes.length">

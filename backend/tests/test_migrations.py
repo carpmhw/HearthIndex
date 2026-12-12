@@ -85,5 +85,102 @@ def test_upgrade_sets_default_type_icons(tmp_path):
     assert icons["IoT"] == "smart_home"
     assert icons["行動裝置"] == "phone"
     assert icons["投影機"] == "generic"
-    assert len([v for v in icons.values() if v != "generic"]) == 17
+    # 17 個 0002 內建類型＋0009 新增的雲端廠商
+    assert len([v for v in icons.values() if v != "generic"]) == 18
     assert device_icon_nullable == [True]
+
+
+# 升級到 0008、以 prepare(conn) 布置舊資料後升級到 head，回傳類型與設備供電的查詢結果
+def _upgrade_from_0008(tmp_path, prepare):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0008")
+        prepare(conn)
+        command.upgrade(config, "head")
+        types = {
+            row.name: row
+            for row in conn.execute(
+                text(
+                    "SELECT t.name, t.is_physical, t.can_host, t.icon, t.field_definitions, c.name AS category "
+                    "FROM device_types t JOIN device_categories c ON c.id = t.category_id"
+                )
+            )
+        }
+        devices = {
+            row.name: (row.power_supply, row.power_source_id)
+            for row in conn.execute(text("SELECT name, power_supply, power_source_id FROM devices"))
+        }
+    engine.dispose()
+    return types, devices
+
+
+_INSERT_DEVICE = text(
+    "INSERT INTO devices (id, name, type_id, power_supply, power_source_id, status, purchase_date_precision, confidence, attributes, created_at, updated_at) "
+    "SELECT :id, :name, id, :supply, :source, 'active', 'unknown', 'unknown', '{}', '2026-01-01 00:00:00', '2026-01-01 00:00:00' "
+    "FROM device_types WHERE name = :type"
+)
+
+
+def test_upgrade_clears_power_of_virtual_devices_and_adds_cloud_provider(tmp_path):
+    def prepare(conn):
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "UPS-1", "type": "UPS", "supply": "unknown", "source": None},
+        )
+        conn.execute(
+            _INSERT_DEVICE, {"id": 2, "name": "NAS-1", "type": "NAS", "supply": "ups", "source": 1}
+        )
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 3, "name": "VM-1", "type": "虛擬機", "supply": "ups", "source": 1},
+        )
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 4, "name": "VPS-1", "type": "VPS", "supply": "mains", "source": None},
+        )
+
+    types, devices = _upgrade_from_0008(tmp_path, prepare)
+    # 實體設備保留，非實體設備的供電一律清除
+    assert devices["NAS-1"] == ("ups", 1)
+    assert devices["VM-1"] == ("unknown", None)
+    assert devices["VPS-1"] == ("unknown", None)
+    provider = types["雲端廠商"]
+    assert (provider.category, provider.is_physical, provider.can_host, provider.icon) == (
+        "雲端",
+        0,
+        1,
+        "cloud",
+    )
+    assert provider.field_definitions == "[]"
+
+
+def test_upgrade_keeps_existing_cloud_provider_type(tmp_path):
+    def prepare(conn):
+        conn.execute(
+            text(
+                "INSERT INTO device_types (category_id, name, is_physical, can_host, icon, field_definitions, sort_order) "
+                "SELECT category_id, '雲端廠商', 1, 0, 'server', '[]', 50 FROM device_types WHERE name = 'NAS'"
+            )
+        )
+
+    types, _ = _upgrade_from_0008(tmp_path, prepare)
+    provider = types["雲端廠商"]
+    assert (provider.category, provider.is_physical, provider.can_host, provider.icon) == (
+        "主機",
+        1,
+        0,
+        "server",
+    )
+
+
+def test_upgrade_creates_cloud_category_when_missing(tmp_path):
+    def prepare(conn):
+        # 使用者把「雲端」類別改了名
+        conn.execute(text("UPDATE device_categories SET name = '外部主機' WHERE name = '雲端'"))
+
+    types, _ = _upgrade_from_0008(tmp_path, prepare)
+    assert types["雲端廠商"].category == "雲端"
+    assert types["VPS"].category == "外部主機"

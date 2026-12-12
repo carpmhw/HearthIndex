@@ -24,6 +24,7 @@ from app.schemas import (
     DeviceOut,
     DeviceRef,
     DeviceStatus,
+    InheritedPower,
     Ref,
     RenewalRef,
     device_fields,
@@ -63,16 +64,41 @@ def load_device(db: Session, device_id: int) -> Device:
     return device
 
 
-# 單筆設備詳細輸出：額外帶上「安裝於」上層鏈、子設備與接在此 UPS 上的設備。
+# 非實體設備的供電跟隨宿主：取由近到遠第一台實體上層設備的供電；
+# 上層全是非實體（例如 VPS 安裝於雲端廠商）時由最上層提供；沒有安裝於時無從推導。
+def _inherited_power(db: Session, ancestors: list[Device]) -> InheritedPower:
+    if not ancestors:
+        return InheritedPower(kind="none", host=None, power_supply=None, power_source=None)
+    host = next((a for a in ancestors if a.type.is_physical), None)
+    if host is None:
+        top = ancestors[-1]
+        return InheritedPower(
+            kind="provider",
+            host=Ref(id=top.id, name=top.name),
+            power_supply=None,
+            power_source=None,
+        )
+    source = db.get(Device, host.power_source_id) if host.power_source_id else None
+    return InheritedPower(
+        kind="host",
+        host=Ref(id=host.id, name=host.name),
+        power_supply=host.power_supply,
+        power_source=Ref(id=source.id, name=source.name) if source else None,
+    )
+
+
+# 單筆設備詳細輸出：額外帶上「安裝於」上層鏈、子設備、接在此 UPS 上的設備，以及非實體設備推導出的供電。
 def device_detail(db: Session, device: Device) -> DeviceDetailOut:
-    chain: list[Ref] = []
+    # 由近到遠的上層設備；seen 防止既有資料異常時無限迴圈
+    ancestors: list[Device] = []
     parent_id = device.installed_in_id
     seen: set[int] = set()
     while parent_id and parent_id not in seen:
         parent = db.get(Device, parent_id)
         seen.add(parent_id)
-        chain.insert(0, Ref(id=parent.id, name=parent.name))
+        ancestors.append(parent)
         parent_id = parent.installed_in_id
+    chain = [Ref(id=a.id, name=a.name) for a in reversed(ancestors)]
     children = db.scalars(
         select(Device).where(Device.installed_in_id == device.id).order_by(Device.name)
     ).all()
@@ -82,6 +108,7 @@ def device_detail(db: Session, device: Device) -> DeviceDetailOut:
     return DeviceDetailOut(
         **device_fields(device, lambda i: db.get(Device, i), scanning.get_settings(db).cidrs),
         parent_chain=chain,
+        inherited_power=None if device.type.is_physical else _inherited_power(db, ancestors),
         children=[
             DeviceChild(
                 id=c.id,
@@ -108,7 +135,12 @@ def apply_device_input(db: Session, device: Device, body: DeviceIn) -> None:
     if device_type is None:
         raise AppError(422, "invalid_type", "類型不存在", field="type_id")
     device_service.validate_relations(
-        db, device.id, body.installed_in_id, body.power_supply, body.power_source_id
+        db,
+        device.id,
+        device_type.is_physical,
+        body.installed_in_id,
+        body.power_supply,
+        body.power_source_id,
     )
     data = body.model_dump()
     # 輸入欄位叫 icon_override 以區分「實際顯示的 icon」，存入模型的 icon 欄

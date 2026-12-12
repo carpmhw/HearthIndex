@@ -130,6 +130,45 @@ def test_ups_supply_with_device(client):
     assert nas["power_source"]["name"] == "UPS-1"
 
 
+def test_virtual_device_rejects_own_power(client):
+    ups = make_device(client, "UPS-1", "UPS")
+    cases = [
+        {"power_supply": "ups", "power_source_id": ups["id"]},
+        {"power_supply": "ups"},
+        {"power_supply": "mains"},
+        {"power_supply": "battery"},
+        {"power_supply": "unknown", "power_source_id": ups["id"]},
+    ]
+    for fields in cases:
+        body = {"name": "VM-1", "type_id": type_id(client, "虛擬機"), **fields}
+        response = client.post("/api/devices", json=body)
+        assert response.status_code == 422, fields
+        detail = response.json()["detail"]
+        assert detail["code"] == "virtual_device_power"
+        assert detail["field"] == "power_supply"
+
+
+def test_virtual_device_update_rejects_power_and_keeps_data(client):
+    ups = make_device(client, "UPS-1", "UPS")
+    vm = make_device(client, "VM-1", "虛擬機", notes="原備註")
+    body = {
+        "name": "VM-1",
+        "type_id": vm["type_id"],
+        "notes": "新備註",
+        "power_supply": "ups",
+        "power_source_id": ups["id"],
+    }
+    response = client.put(f"/api/devices/{vm['id']}", json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"]["field"] == "power_supply"
+    assert client.get(f"/api/devices/{vm['id']}").json()["notes"] == "原備註"
+
+
+def test_virtual_device_with_unknown_power_is_ok(client):
+    vm = make_device(client, "VM-1", "虛擬機", power_supply="unknown")
+    assert (vm["power_supply"], vm["power_source"]) == ("unknown", None)
+
+
 def test_delete_nas_with_children_conflicts(client):
     nas = make_device(client, "NAS-1", "NAS")
     make_device(client, "硬碟 A", "硬碟", installed_in_id=nas["id"])
@@ -230,3 +269,80 @@ def test_pending_excludes_complete_and_retired(client):
 def test_pending_lists_estimated_confidence(client):
     make_device(client, "VM-2", "虛擬機", confidence="estimated")
     assert _pending(client) == {"VM-2": ["confidence"]}
+
+
+def _inherited(client, device_id):
+    return client.get(f"/api/devices/{device_id}").json()["inherited_power"]
+
+
+def test_physical_device_has_no_inherited_power(client):
+    nas = make_device(client, "NAS-1", "NAS", power_supply="mains")
+    assert _inherited(client, nas["id"]) is None
+
+
+def test_vm_follows_physical_host_power(client):
+    ups = make_device(client, "UPS-1", "UPS")
+    host = make_device(
+        client, "Proxmox-1", "Proxmox 主機", power_supply="ups", power_source_id=ups["id"]
+    )
+    vm = make_device(client, "VM-1", "虛擬機", installed_in_id=host["id"])
+    assert _inherited(client, vm["id"]) == {
+        "kind": "host",
+        "host": {"id": host["id"], "name": "Proxmox-1"},
+        "power_supply": "ups",
+        "power_source": {"id": ups["id"], "name": "UPS-1"},
+    }
+
+
+def test_nested_virtual_devices_follow_first_physical_ancestor(client):
+    host = make_device(client, "Proxmox-1", "Proxmox 主機", power_supply="mains")
+    vm = make_device(client, "VM-1", "虛擬機", installed_in_id=host["id"])
+    lxc = make_device(client, "LXC-1", "LXC 容器", installed_in_id=vm["id"])
+    inherited = _inherited(client, lxc["id"])
+    assert (
+        inherited["kind"],
+        inherited["host"]["name"],
+        inherited["power_supply"],
+        inherited["power_source"],
+    ) == (
+        "host",
+        "Proxmox-1",
+        "mains",
+        None,
+    )
+
+
+def test_inherited_power_reflects_host_changes(client):
+    ups = make_device(client, "UPS-1", "UPS")
+    host = make_device(client, "Proxmox-1", "Proxmox 主機", power_supply="mains")
+    vm = make_device(client, "VM-1", "虛擬機", installed_in_id=host["id"])
+    body = {
+        "name": "Proxmox-1",
+        "type_id": host["type_id"],
+        "power_supply": "ups",
+        "power_source_id": ups["id"],
+    }
+    assert client.put(f"/api/devices/{host['id']}", json=body).status_code == 200
+    inherited = _inherited(client, vm["id"])
+    assert (inherited["power_supply"], inherited["power_source"]["name"]) == ("ups", "UPS-1")
+
+
+def test_vps_on_cloud_provider_is_provided_by_top_ancestor(client):
+    provider = make_device(client, "Linode", "雲端廠商")
+    vps = make_device(client, "VPS-1", "VPS", installed_in_id=provider["id"])
+    assert _inherited(client, vps["id"]) == {
+        "kind": "provider",
+        "host": {"id": provider["id"], "name": "Linode"},
+        "power_supply": None,
+        "power_source": None,
+    }
+
+
+def test_virtual_device_without_host(client):
+    vm = make_device(client, "VM-1", "虛擬機")
+    assert _inherited(client, vm["id"]) == {
+        "kind": "none",
+        "host": None,
+        "power_supply": None,
+        "power_source": None,
+    }

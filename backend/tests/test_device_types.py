@@ -1,3 +1,6 @@
+from tests.helpers import make_device
+
+
 def _types(client):
     return {t["name"]: t for t in client.get("/api/device-types").json()}
 
@@ -21,12 +24,13 @@ def test_seeded_categories_and_types(client):
         "虛擬化": ["虛擬機", "LXC 容器"],
         "元件": ["硬碟", "SSD", "記憶體"],
         "電源": ["UPS"],
-        "雲端": ["VPS"],
+        "雲端": ["VPS", "雲端廠商"],
         "終端": ["行動裝置", "IoT", "娛樂"],
     }
     types = _types(client)
     assert types["LXC 容器"]["is_physical"] is False
     assert types["VPS"]["is_physical"] is False
+    assert types["雲端廠商"]["is_physical"] is False
     assert types["NAS"]["is_physical"] is True
     ups_keys = [f["key"] for f in types["UPS"]["field_definitions"]]
     assert "battery_replaced_on" in ups_keys
@@ -96,7 +100,7 @@ def test_create_and_delete_empty_category(client):
 def test_seeded_host_types_can_host(client):
     types = _types(client)
     hosts = {name for name, t in types.items() if t["can_host"]}
-    assert hosts == {"NAS", "伺服器", "迷你主機", "Proxmox 主機"}
+    assert hosts == {"NAS", "伺服器", "迷你主機", "Proxmox 主機", "雲端廠商"}
 
 
 def test_can_host_defaults_false_and_is_editable(client):
@@ -112,6 +116,34 @@ def test_seeded_types_have_icons(client):
     types = _types(client)
     assert types["路由器"]["icon"] == "router"
     assert types["IoT"]["icon"] == "smart_home"
+
+
+def test_seeded_cloud_provider_type(client):
+    provider = _types(client)["雲端廠商"]
+    assert (provider["is_physical"], provider["can_host"], provider["icon"]) == (
+        False,
+        True,
+        "cloud",
+    )
+    assert provider["field_definitions"] == []
+
+
+def test_type_becoming_virtual_clears_power_of_its_devices(client):
+    body = {"category_id": _category_id(client, "主機"), "name": "雲主機"}
+    created = client.post("/api/device-types", json=body).json()
+    ups = make_device(client, "UPS-1", "UPS")
+    other = make_device(client, "NAS-1", "NAS", power_supply="ups", power_source_id=ups["id"])
+    device = make_device(client, "C-1", "雲主機", power_supply="ups", power_source_id=ups["id"])
+
+    response = client.put(
+        f"/api/device-types/{created['id']}", json={**created, "is_physical": False}
+    )
+    assert response.status_code == 200
+    cleared = client.get(f"/api/devices/{device['id']}").json()
+    assert (cleared["power_supply"], cleared["power_source"]) == ("unknown", None)
+    powered = [d["name"] for d in client.get(f"/api/devices/{ups['id']}").json()["powered_devices"]]
+    # 其他類型的設備不受影響
+    assert powered == [other["name"]]
 
 
 def test_type_icon_defaults_to_generic_and_is_editable(client):
