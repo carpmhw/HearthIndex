@@ -1,27 +1,54 @@
 <script setup lang="ts">
 import { NButton, NInput, NSkeleton, NTag, useMessage } from 'naive-ui'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, unwrap, type Schemas } from '../api/client'
+import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AddressTape from '../components/AddressTape.vue'
 import { MISSING_LABELS, describeDays } from '../utils/format'
 
 type Upcoming = Schemas['UpcomingItem']
 
+// 單一資料來源的狀態：載入中為 data 與 error 皆空；失敗時保留錯誤訊息，畫面不以 0 代替未知
+type Source<T> = { data: T | null; error: string | null }
+
 const router = useRouter()
 const message = useMessage()
-const pending = ref<Schemas['PendingDevice'][] | null>(null)
-const discovered = ref<Schemas['DiscoveredOut'][] | null>(null)
-const anomalies = ref<Schemas['IpAnomaly'][] | null>(null)
-const upcoming = ref<Upcoming[] | null>(null)
 const keyword = ref('')
 
-// 各區塊獨立載入，任一個慢不影響其他區塊顯示。
+const sources = reactive({
+  devices: { data: null, error: null } as Source<Schemas['DeviceOut'][]>,
+  networks: { data: null, error: null } as Source<Schemas['NetworkOut'][]>,
+  pending: { data: null, error: null } as Source<Schemas['PendingDevice'][]>,
+  discovered: { data: null, error: null } as Source<Schemas['DiscoveredOut'][]>,
+  anomalies: { data: null, error: null } as Source<Schemas['IpAnomaly'][]>,
+  upcoming: { data: null, error: null } as Source<Upcoming[]>,
+})
+type SourceKey = keyof typeof sources
+
+// 各來源的讀取方式。設備讀無篩選的預設清單（不含已淘汰／已轉出），也不經過清單頁保存的條件，避免改寫使用者的篩選
+const LOADERS: Record<SourceKey, () => Promise<unknown>> = {
+  devices: () => unwrap(api.GET('/api/devices')),
+  networks: () => unwrap(api.GET('/api/networks')),
+  pending: () => unwrap(api.GET('/api/devices/pending')),
+  discovered: () => unwrap(api.GET('/api/discovered-hosts')),
+  anomalies: () => unwrap(api.GET('/api/ip-anomalies')),
+  upcoming: () => unwrap(api.GET('/api/reminders/upcoming')),
+}
+
+// 讀取（或重試）單一來源；這裡是頁面與 API 的邊界，失敗只影響這個來源，其他區塊照常顯示
+async function load(key: SourceKey) {
+  const source = sources[key] as Source<unknown>
+  source.data = null
+  source.error = null
+  try {
+    source.data = await LOADERS[key]()
+  } catch (e) {
+    source.error = e instanceof ApiError ? e.message : '無法連線到伺服器'
+  }
+}
+
 onMounted(() => {
-  unwrap(api.GET('/api/devices/pending')).then((v) => (pending.value = v))
-  unwrap(api.GET('/api/discovered-hosts')).then((v) => (discovered.value = v))
-  unwrap(api.GET('/api/ip-anomalies')).then((v) => (anomalies.value = v))
-  unwrap(api.GET('/api/reminders/upcoming')).then((v) => (upcoming.value = v))
+  for (const key of Object.keys(LOADERS) as SourceKey[]) load(key)
 })
 
 // 首頁快速查詢：帶著關鍵字跳到設備清單，現場找設備時最常用。
@@ -29,11 +56,55 @@ function search() {
   router.push({ path: '/devices', query: keyword.value.trim() ? { q: keyword.value.trim() } : {} })
 }
 
-// 直接在首頁標記已處理；之後此到期日不再提醒。
+// 在線設備：每台設備依其整體在線狀態只計一次（多張網卡不重複計）
+const onlineDevices = computed(() => sources.devices.data?.filter((d) => d.online_status === 'online') ?? null)
+
+// 摘要列展開的設備明細；與摘要共用同一份資料，展開或收合都不重新讀取
+const detail = ref<'total' | 'online' | null>(null)
+const detailDevices = computed(() => (detail.value === 'online' ? onlineDevices.value : sources.devices.data) ?? [])
+
+function toggleDetail(kind: 'total' | 'online') {
+  detail.value = detail.value === kind ? null : kind
+}
+
+// 異常摘要帶到首頁的完整異常列
+function showAnomalies() {
+  document.getElementById('home-anomalies')?.scrollIntoView({ block: 'start' })
+}
+
+// 待辦區塊依規格的優先順序：異常、待確認、60 天到期、待補。有資料（或尚未確定為空）的先列，確定為零筆的縮成簡短提示排在後面
+const TODO_ORDER = ['anomalies', 'discovered', 'upcoming', 'pending'] as const
+type TodoKey = (typeof TODO_ORDER)[number]
+const TODO_META: Record<TodoKey, { title: string; link: string | null; empty: string }> = {
+  anomalies: { title: 'IP 異常', link: null, empty: '所有已觀測的設備都使用保留 IP。' },
+  discovered: { title: '待確認設備', link: '/discovered', empty: '沒有未登記的設備。' },
+  upcoming: { title: '未來 60 天到期', link: '/renewals', empty: '近期沒有需要處理的到期事項。' },
+  pending: { title: '待補資料', link: '/devices/pending', empty: '所有設備的資料都已補齊。' },
+}
+const todoOrder = computed(() => {
+  const isEmpty = (key: TodoKey) => sources[key].data?.length === 0
+  return [...TODO_ORDER.filter((k) => !isEmpty(k)), ...TODO_ORDER.filter(isEmpty)]
+})
+
+// 直接在首頁標記已處理；成功才從清單移除並更新數量，失敗保留該筆並提示，可再按一次重試。
 async function acknowledge(item: Upcoming) {
-  await unwrap(api.POST('/api/reminders/ack', { body: { source_type: item.source_type, source_id: item.source_id, due_date: item.due_date } }))
-  upcoming.value = (upcoming.value ?? []).filter((u) => u !== item)
+  try {
+    await unwrap(api.POST('/api/reminders/ack', { body: { source_type: item.source_type, source_id: item.source_id, due_date: item.due_date } }))
+  } catch (e) {
+    message.error(e instanceof ApiError ? e.message : '無法連線到伺服器')
+    return
+  }
+  sources.upcoming.data = (sources.upcoming.data ?? []).filter((u) => u !== item)
   message.success(`已標記「${item.title}」為已處理`)
+}
+
+// 網段配置率：容量扣除網路與廣播位址（2^(32−前綴) − 2）；配置數取已登記的 IP 配置，不用在線或掃描數代替。
+// 百分比最多一位小數；/31、/32 沒有可配置的主機位址，不顯示比率
+function usage(network: Schemas['NetworkOut']) {
+  const prefix = Number(network.cidr.split('/')[1])
+  const capacity = 2 ** (32 - prefix) - 2
+  const percent = capacity > 0 ? Math.round((network.assignment_count / capacity) * 1000) / 10 : null
+  return { capacity, percent }
 }
 </script>
 
@@ -44,7 +115,7 @@ async function acknowledge(item: Upcoming) {
       <NButton type="primary" @click="router.push('/devices/new')">新增設備</NButton>
     </div>
 
-    <form class="search panel" role="search" @submit.prevent="search">
+    <form class="search panel" role="search" data-region="search" @submit.prevent="search">
       <label for="home-search" class="section-title">找設備</label>
       <div class="search-row">
         <NInput v-model:value="keyword" placeholder="搜尋設備、IP、MAC…" clearable :input-props="{ id: 'home-search' }" />
@@ -52,76 +123,146 @@ async function acknowledge(item: Upcoming) {
       </div>
     </form>
 
-    <section class="panel block" aria-labelledby="upcoming-title">
-      <RouterLink to="/renewals" class="block-head">
-        <h2 id="upcoming-title" class="section-title">未來 60 天到期</h2>
-        <span v-if="upcoming" class="count" :class="{ zero: upcoming.length === 0 }" data-testid="upcoming-count">{{ upcoming.length }}</span>
+    <!-- 四項摘要：數字是最近一次讀取的快照，不是即時監測 -->
+    <div class="summary" data-testid="home-summary" data-region="summary">
+      <button type="button" class="card" data-testid="summary-total" :aria-expanded="detail === 'total'" :disabled="!sources.devices.data" @click="toggleDetail('total')">
+        <span class="label">設備總數</span>
+        <span class="value">{{ sources.devices.data?.length ?? (sources.devices.error ? '—' : '…') }}</span>
+        <span v-if="sources.devices.error" class="state">無法載入</span>
+      </button>
+      <button type="button" class="card" data-testid="summary-online" :aria-expanded="detail === 'online'" :disabled="!onlineDevices" @click="toggleDetail('online')">
+        <span class="label">在線設備</span>
+        <span class="value">{{ onlineDevices?.length ?? (sources.devices.error ? '—' : '…') }}</span>
+        <span v-if="sources.devices.error" class="state">無法載入</span>
+      </button>
+      <RouterLink to="/discovered" class="card" data-testid="summary-discovered">
+        <span class="label">待確認設備</span>
+        <span class="value">{{ sources.discovered.data?.length ?? (sources.discovered.error ? '—' : '…') }}</span>
+        <span v-if="sources.discovered.error" class="state">無法載入</span>
       </RouterLink>
-      <NSkeleton v-if="!upcoming" text :repeat="2" />
-      <p v-else-if="upcoming.length === 0" class="muted">近期沒有需要處理的到期事項。</p>
-      <ul v-else class="rows" data-testid="upcoming-list">
-        <li v-for="item in upcoming" :key="`${item.source_type}-${item.source_id}-${item.due_date}`">
-          <div class="row-main">
-            <RouterLink :to="item.link">{{ item.title }}</RouterLink>
-            <NTag size="small" :bordered="false">{{ item.kind_label }}</NTag>
-            <NTag v-if="item.auto_renew" size="small" type="info" :bordered="false">自動續約</NTag>
-          </div>
-          <div class="row-side">
-            <span class="muted">{{ item.due_date }}</span>
-            <span class="days" :class="{ overdue: item.days_left < 0 }">{{ describeDays(item.days_left) }}</span>
-            <NButton size="tiny" @click="acknowledge(item)">已處理</NButton>
-          </div>
+      <button type="button" class="card" data-testid="summary-anomalies" :disabled="!sources.anomalies.data" @click="showAnomalies">
+        <span class="label">IP 異常</span>
+        <span class="value" :class="{ alert: (sources.anomalies.data?.length ?? 0) > 0 }">{{ sources.anomalies.data?.length ?? (sources.anomalies.error ? '—' : '…') }}</span>
+        <span v-if="sources.anomalies.error" class="state">無法載入</span>
+      </button>
+    </div>
+
+    <div v-if="sources.devices.error" class="panel state-row" role="alert" data-testid="devices-error">
+      <span>無法載入設備：{{ sources.devices.error }}</span>
+      <NButton size="small" @click="load('devices')">重試</NButton>
+    </div>
+
+    <section v-if="detail" class="panel" data-testid="summary-detail" :aria-label="detail === 'online' ? '在線設備' : '所有設備'">
+      <p v-if="detailDevices.length === 0" class="muted empty">目前沒有{{ detail === 'online' ? '在線的' : '' }}設備。</p>
+      <ul v-else class="device-links">
+        <li v-for="d in detailDevices" :key="d.id">
+          <RouterLink :to="`/devices/${d.id}`">{{ d.name }}</RouterLink>
+          <span class="muted">{{ d.type_name }}</span>
         </li>
       </ul>
     </section>
 
-    <div class="pair">
-      <section class="panel block" aria-labelledby="discovered-title">
-        <RouterLink to="/discovered" class="block-head">
-          <h2 id="discovered-title" class="section-title">待確認設備</h2>
-          <span v-if="discovered" class="count" :class="{ zero: discovered.length === 0 }" data-testid="discovered-count">{{ discovered.length }}</span>
-        </RouterLink>
-        <NSkeleton v-if="!discovered" text :repeat="2" />
-        <p v-else-if="discovered.length === 0" class="muted">沒有未登記的設備。</p>
-        <ul v-else class="rows">
-          <li v-for="h in discovered.slice(0, 4)" :key="h.id">
-            <AddressTape :value="h.mac" :private="h.is_private_mac" />
-            <span class="muted">{{ h.vendor ?? '廠牌不明' }}</span>
-          </li>
-        </ul>
-      </section>
+    <div class="columns">
+      <div class="todos" data-testid="home-todos" data-region="todos">
+        <template v-for="key in todoOrder" :key="key">
+          <section
+            :id="key === 'anomalies' ? 'home-anomalies' : undefined"
+            class="panel block"
+            :class="{ compact: sources[key].data?.length === 0 }"
+            :data-testid="`todo-${key}`"
+            :aria-labelledby="`todo-${key}-title`"
+          >
+            <div class="block-head">
+              <h2 :id="`todo-${key}-title`" class="section-title">
+                <RouterLink v-if="TODO_META[key].link" :to="TODO_META[key].link!" class="head-link">{{ TODO_META[key].title }}</RouterLink>
+                <template v-else>{{ TODO_META[key].title }}</template>
+              </h2>
+              <span
+                v-if="sources[key].data"
+                class="count"
+                :class="{ zero: sources[key].data!.length === 0 }"
+                :data-testid="`${key === 'anomalies' ? 'anomaly' : key}-count`"
+              >
+                {{ sources[key].data!.length }}
+              </span>
+            </div>
 
-      <section class="panel block" aria-labelledby="anomaly-title">
-        <div class="block-head">
-          <h2 id="anomaly-title" class="section-title">IP 異常</h2>
-          <span v-if="anomalies" class="count" :class="{ zero: anomalies.length === 0 }" data-testid="anomaly-count">{{ anomalies.length }}</span>
+            <div v-if="sources[key].error" class="state-row" role="alert">
+              <span class="error">無法載入：{{ sources[key].error }}</span>
+              <NButton size="small" @click="load(key)">重試</NButton>
+            </div>
+            <NSkeleton v-else-if="!sources[key].data" text :repeat="2" />
+            <p v-else-if="sources[key].data!.length === 0" class="muted empty">{{ TODO_META[key].empty }}</p>
+
+            <ul v-else-if="key === 'anomalies'" class="rows" data-testid="anomaly-list">
+              <li v-for="a in sources.anomalies.data" :key="a.assignment_id">
+                <RouterLink :to="`/devices/${a.device_id}`">{{ a.device_name }}</RouterLink>
+                <span class="muted">保留 {{ a.ip }}，實際 {{ a.observed_ip }}</span>
+              </li>
+            </ul>
+            <ul v-else-if="key === 'discovered'" class="rows">
+              <li v-for="h in sources.discovered.data!.slice(0, 4)" :key="h.id">
+                <AddressTape :value="h.mac" :private="h.is_private_mac" />
+                <span class="muted">{{ h.vendor ?? '廠牌不明' }}</span>
+              </li>
+            </ul>
+            <ul v-else-if="key === 'upcoming'" class="rows" data-testid="upcoming-list">
+              <li v-for="item in sources.upcoming.data" :key="`${item.source_type}-${item.source_id}-${item.due_date}`">
+                <div class="row-main">
+                  <RouterLink :to="item.link">{{ item.title }}</RouterLink>
+                  <NTag size="small" :bordered="false">{{ item.kind_label }}</NTag>
+                  <NTag v-if="item.auto_renew" size="small" type="info" :bordered="false">自動續約</NTag>
+                </div>
+                <div class="row-side">
+                  <span class="muted">{{ item.due_date }}</span>
+                  <span class="days" :class="{ overdue: item.days_left < 0 }">{{ describeDays(item.days_left) }}</span>
+                  <NButton size="tiny" @click="acknowledge(item)">已處理</NButton>
+                </div>
+              </li>
+            </ul>
+            <template v-else>
+              <ul class="rows">
+                <li v-for="item in sources.pending.data!.slice(0, 5)" :key="item.id">
+                  <RouterLink :to="`/devices/${item.id}`">{{ item.name }}</RouterLink>
+                  <span class="muted">{{ item.missing.map((m) => MISSING_LABELS[m]).join('、') }}</span>
+                </li>
+              </ul>
+              <RouterLink v-if="sources.pending.data!.length > 5" to="/devices/pending">查看全部 {{ sources.pending.data!.length }} 台</RouterLink>
+            </template>
+          </section>
+        </template>
+      </div>
+
+      <section class="panel networks" data-testid="home-networks" data-region="networks" aria-labelledby="home-networks-title">
+        <h2 id="home-networks-title" class="section-title">網段配置</h2>
+        <div v-if="sources.networks.error" class="state-row" role="alert">
+          <span class="error">無法載入網段：{{ sources.networks.error }}</span>
+          <NButton size="small" @click="load('networks')">重試</NButton>
         </div>
-        <NSkeleton v-if="!anomalies" text :repeat="2" />
-        <p v-else-if="anomalies.length === 0" class="muted">所有已觀測的設備都使用保留 IP。</p>
-        <ul v-else class="rows" data-testid="anomaly-list">
-          <li v-for="a in anomalies" :key="a.assignment_id">
-            <RouterLink :to="`/devices/${a.device_id}`">{{ a.device_name }}</RouterLink>
-            <span class="muted">保留 {{ a.ip }}，實際 {{ a.observed_ip }}</span>
+        <NSkeleton v-else-if="!sources.networks.data" text :repeat="2" />
+        <p v-else-if="sources.networks.data.length === 0" class="muted empty">尚未設定網段。<RouterLink to="/networks">前往設定</RouterLink></p>
+        <ul v-else class="network-list">
+          <li v-for="n in sources.networks.data" :key="n.id">
+            <RouterLink :to="`/ip-overview?network=${n.id}`" class="network-name">{{ n.name }}</RouterLink>
+            <span class="muted mono">{{ n.cidr }}</span>
+            <template v-if="usage(n).percent !== null">
+              <div
+                class="bar"
+                role="progressbar"
+                :aria-label="`${n.name} 配置率`"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                :aria-valuenow="usage(n).percent!"
+              >
+                <span :style="{ width: `${Math.min(usage(n).percent!, 100)}%` }" />
+              </div>
+              <span class="usage">已配置 {{ n.assignment_count }}／{{ usage(n).capacity }}，{{ usage(n).percent }}%</span>
+            </template>
+            <span v-else class="usage muted">已配置 {{ n.assignment_count }}，沒有可配置的主機位址</span>
           </li>
         </ul>
       </section>
     </div>
-
-    <section class="panel block" aria-labelledby="pending-title">
-      <RouterLink to="/devices/pending" class="block-head">
-        <h2 id="pending-title" class="section-title">待補資料</h2>
-        <span v-if="pending" class="count" :class="{ zero: pending.length === 0 }" data-testid="pending-count">{{ pending.length }}</span>
-      </RouterLink>
-      <NSkeleton v-if="!pending" text :repeat="3" />
-      <p v-else-if="pending.length === 0" class="muted">所有設備的資料都已補齊。</p>
-      <ul v-else class="rows">
-        <li v-for="item in pending.slice(0, 5)" :key="item.id">
-          <RouterLink :to="`/devices/${item.id}`">{{ item.name }}</RouterLink>
-          <span class="muted">{{ item.missing.map((m) => MISSING_LABELS[m]).join('、') }}</span>
-        </li>
-      </ul>
-      <RouterLink v-if="pending && pending.length > 5" to="/devices/pending">查看全部 {{ pending.length }} 台</RouterLink>
-    </section>
   </div>
 </template>
 
@@ -135,28 +276,127 @@ async function acknowledge(item: Upcoming) {
   display: block;
 }
 
-.pair {
+/* 摘要：桌面一列四格，手機二乘二；每格都是可操作的按鈕或連結，至少 44px 高 */
+.summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 44px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.card:hover:not(:disabled) {
+  border-color: var(--primary);
+  text-decoration: none;
+}
+
+.card:disabled {
+  cursor: default;
+}
+
+.card[aria-expanded='true'] {
+  border-color: var(--primary);
+}
+
+.label {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+
+.value {
+  font-size: var(--text-page);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.value.alert {
+  color: var(--danger);
+}
+
+.state {
+  color: var(--danger);
+  font-size: var(--text-aux);
+}
+
+.state-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.device-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.device-links li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+/* 桌面待辦與網段兩欄；手機依序先待辦再網段 */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.todos {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
 }
 
-/* 四區共用同一種區頭：標題靠左、數量靠右，與下方內容間距一致 */
 .block-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 12px;
-  color: inherit;
 }
 
 .block-head .section-title {
   margin: 0;
 }
 
-.block-head:hover {
-  text-decoration: none;
+.head-link {
+  color: inherit;
+}
+
+/* 零筆區塊縮成一行：名稱、數量與入口，空狀態說明以輔助文字接在下方 */
+.block.compact {
+  padding-block: 12px;
+}
+
+.block.compact .block-head {
+  margin-bottom: 4px;
+}
+
+.block.compact .section-title {
+  font-size: var(--text-body);
 }
 
 /* 數量以琥珀深色當文字（--amber 當文字對比不足 4.5:1），為零時退為輔助色 */
@@ -167,11 +407,15 @@ async function acknowledge(item: Upcoming) {
   color: var(--amber-ink);
 }
 
+.compact .count {
+  font-size: var(--text-section);
+}
+
 .count.zero {
   color: var(--ink-soft);
 }
 
-.block > .muted {
+.empty {
   margin: 0;
   font-size: var(--text-sm);
 }
@@ -211,5 +455,58 @@ async function acknowledge(item: Upcoming) {
 
 .days.overdue {
   color: var(--danger);
+}
+
+.network-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.network-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.network-name {
+  font-weight: 600;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-aux);
+}
+
+.bar {
+  flex-basis: 100%;
+  height: 8px;
+  background: var(--track);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+}
+
+.usage {
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 767px) {
+  .summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>
