@@ -84,12 +84,12 @@ function remove() {
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 10px 20px;
+  gap: 12px 24px;
   margin: 0;
 }
 
 .facts dt {
-  font-size: 0.82rem;
+  font-size: var(--text-aux);
   color: var(--ink-soft);
 }
 
@@ -100,7 +100,7 @@ function remove() {
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 0.88rem;
+  font-size: var(--text-aux);
 }
 
 .notes {

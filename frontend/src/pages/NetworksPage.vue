@@ -227,29 +227,24 @@ function deleteZone(z: Zone) {
 
 .range {
   font-family: var(--font-mono);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 .types {
-  font-size: 0.88rem;
+  font-size: var(--text-aux);
 }
 
 .usage {
   display: grid;
   grid-template-columns: 1fr auto auto;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
 }
-
 
 .range-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-}
-
-.error {
-  color: var(--danger);
 }
 
 .actions {

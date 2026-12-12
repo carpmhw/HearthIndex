@@ -130,16 +130,12 @@ async function save() {
   padding: 8px 10px;
   background: var(--accent-wash);
   border-radius: 6px;
-  font-size: 0.9rem;
-}
-
-.error {
-  color: var(--danger);
+  font-size: var(--text-sm);
 }
 
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 </style>

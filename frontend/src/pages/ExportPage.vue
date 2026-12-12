@@ -30,6 +30,7 @@
 
 .option {
   color: inherit;
+  transition: border-color 0.15s ease;
 }
 
 .option:hover {

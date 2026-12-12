@@ -141,25 +141,39 @@ async function acknowledge(item: Upcoming) {
   gap: 16px;
 }
 
+/* 四區共用同一種區頭：標題靠左、數量靠右，與下方內容間距一致 */
 .block-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
   color: inherit;
+}
+
+.block-head .section-title {
+  margin: 0;
 }
 
 .block-head:hover {
   text-decoration: none;
 }
 
+/* 數量以琥珀深色當文字（--amber 當文字對比不足 4.5:1），為零時退為輔助色 */
 .count {
-  font-size: 1.6rem;
+  font-size: var(--text-page);
   font-weight: 700;
-  color: var(--amber);
+  line-height: 1;
+  color: var(--amber-ink);
 }
 
 .count.zero {
   color: var(--ink-soft);
+}
+
+.block > .muted {
+  margin: 0;
+  font-size: var(--text-sm);
 }
 
 .rows {
@@ -178,6 +192,10 @@ async function acknowledge(item: Upcoming) {
   border-top: 1px solid var(--line);
 }
 
+.rows .muted {
+  font-size: var(--text-sm);
+}
+
 .row-main,
 .row-side {
   display: flex;
@@ -188,7 +206,7 @@ async function acknowledge(item: Upcoming) {
 
 .days {
   font-weight: 600;
-  color: var(--amber);
+  color: var(--amber-ink);
 }
 
 .days.overdue {

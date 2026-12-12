@@ -284,7 +284,7 @@ async function saveSettings() {
 }
 
 .days.soon {
-  color: var(--amber);
+  color: var(--amber-ink);
 }
 
 .days.overdue {
@@ -294,7 +294,7 @@ async function saveSettings() {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  column-gap: 20px;
+  column-gap: 24px;
 }
 
 .two {
@@ -309,11 +309,6 @@ async function saveSettings() {
 
 .full {
   width: 100%;
-}
-
-
-.error {
-  color: var(--danger);
 }
 
 .actions {

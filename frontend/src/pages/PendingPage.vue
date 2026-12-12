@@ -56,7 +56,7 @@ onMounted(async () => {
 
 .type {
   margin-left: 8px;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 .tags {

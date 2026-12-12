@@ -5,10 +5,9 @@
   color-scheme: light;
   --ink: #1d2433;
   --ink-soft: #5a6478;
-  --paper: #f3f5f8;
+  --paper: #ffffff;
   --panel: #ffffff;
-  --line: #d9dee7;
-  --brand: #1f3a5c;
+  --line: #e3e7ec;
   --primary: #2b5f9e;
   --amber: #b7791f;
   --amber-soft: #fdf3dc;
@@ -24,7 +23,7 @@
   --tape-private: #f4d3d0;
   --tape-private-edge: #dba7a2;
   --tape-wash: #fffbe6;
-  --surface-muted: #f7f9fc;
+  --surface-muted: #f6f8fa;
   --track: #e6eaf0;
   --dot-muted: #b8c0cc;
   --accent-wash: #e7eef7;
@@ -39,12 +38,24 @@
   --diff-added-ink: #1f6b3d;
   --diff-removed-bg: #fbe5e3;
   --diff-removed-ink: #9a2a24;
-  /* 側欄與頂列永遠是深底，文字用固定的淺色 */
-  --nav-ink: #e8eef6;
-  --nav-ink-soft: #a8b8cc;
-  --nav-hover: rgb(255 255 255 / 0.08);
-  --nav-active: rgb(255 255 255 / 0.16);
-  --nav-scrollbar: rgb(255 255 255 / 0.24);
+  /* 導覽（側欄、手機頂列）跟隨外觀。
+     --nav-bg 也是瀏覽器列顏色，改值時須同步 index.html 的預設 meta、防閃爍腳本與 preferences.ts。 */
+  --nav-bg: #f6f8fa;
+  --nav-ink: #1d2433;
+  --nav-ink-soft: #5a6478;
+  --nav-hover: rgb(29 36 51 / 0.06);
+  --nav-active: color-mix(in srgb, var(--primary) 11%, transparent);
+  --nav-active-ink: var(--primary);
+  --nav-scrollbar: rgb(29 36 51 / 0.2);
+  /* 排版層級（方案 A）：頁標題 24／手機 20、區標題 17、正文 15、次要正文 14、輔助文字 13；
+     間距只用 8／12／16／24；控制項圓角 6、面板 10。用 px 而非 rem：:root 字級是 15px，rem 會算出非整數字級。 */
+  --text-page: 24px;
+  --text-section: 17px;
+  --text-body: 15px;
+  --text-sm: 14px;
+  --text-aux: 13px;
+  --radius-control: 6px;
+  --radius-panel: 10px;
   --font-sans: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
   --font-mono: ui-monospace, 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
 
@@ -66,7 +77,6 @@
   --paper: #1f2237;
   --panel: #2e3144;
   --line: #3f435a;
-  --brand: #151829;
   --primary: #5fd1f7;
   --amber: #ffb83c;
   --amber-soft: #453111;
@@ -92,6 +102,13 @@
   --diff-added-ink: #a3eda8;
   --diff-removed-bg: #4f2422;
   --diff-removed-ink: #ffbab4;
+  --nav-bg: #151829;
+  --nav-ink: #e8eef6;
+  --nav-ink-soft: #a8b8cc;
+  --nav-hover: rgb(255 255 255 / 0.08);
+  --nav-active: color-mix(in srgb, var(--primary) 16%, transparent);
+  --nav-active-ink: var(--primary);
+  --nav-scrollbar: rgb(255 255 255 / 0.24);
 }
 
 * {
@@ -103,15 +120,23 @@ body {
   min-width: 320px;
 }
 
+/* 長網址、路徑或備註中的不可斷字串在所屬區塊內斷行，不撐寬整頁；break-word 只在溢出時才斷，不影響表格欄寬計算 */
+main,
+.n-modal {
+  overflow-wrap: break-word;
+}
+
 a {
   color: var(--primary);
   text-decoration: none;
+  transition: color 0.15s ease;
 }
 
 a:hover {
   text-decoration: underline;
 }
 
+/* 鍵盤焦點一律以主色外框標示（Naive 輸入框另有自己的焦點樣式）；滑鼠點擊不顯示 */
 :focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
@@ -126,12 +151,12 @@ h3 {
 }
 
 .page-title {
-  font-size: 1.5rem;
+  font-size: var(--text-page);
   letter-spacing: 0.01em;
 }
 
 .section-title {
-  font-size: 1.05rem;
+  font-size: var(--text-section);
   margin-bottom: 12px;
 }
 
@@ -139,20 +164,78 @@ h3 {
   color: var(--ink-soft);
 }
 
+/* 輔助文字：說明、時間、計數等次要資訊 */
+.small {
+  font-size: var(--text-aux);
+}
+
+/* 表單或操作的錯誤訊息；欄位層級的錯誤由 Naive 的 NFormItem 顯示 */
+.error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+}
+
+/* 頁首：標題靠左、主要操作靠右，空間不足時自然換行 */
 .page-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
+/* 一般面板以細線與留白區分，不加陰影；陰影只留給浮層 */
 .panel {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 18px 20px;
+  border-radius: var(--radius-panel);
+  padding: 16px 24px;
+}
+
+/* 原生表格（掃描紀錄、匯入預覽等）：淡底表頭、細橫線，懸停只改底色。
+   寬表格外層包 .table-scroll，在區塊內橫向捲動而不撐開整頁。 */
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.data-table th {
+  padding: 8px 12px;
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+  font-size: var(--text-aux);
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.data-table tbody tr {
+  transition: background-color 0.15s ease;
+}
+
+.data-table tbody tr:hover {
+  background: var(--surface-muted);
+}
+
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Naive 的按鈕式單選群組預設不換行，窄螢幕或對話框內選項多時會被裁掉；允許換行，選項全部可點。
+   Naive 的樣式在執行期才注入、順序在後，因此加上 :root 提高權重 */
+:root .n-radio-group.n-radio-group--button-group {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
 }
 
 /* 對話框寬度：Naive 的 NModal 會被移到 body 底下，元件的 scoped 樣式套不到，因此放在全域樣式。
@@ -175,18 +258,34 @@ h3 {
   gap: 16px;
 }
 
+/* 在 .stack 內由 gap 決定間距：頁首與說明文字之間只留 gap，段落不再疊加預設外距 */
+.stack > .page-head {
+  margin-bottom: 8px;
+}
+
+.stack > p {
+  margin: 0;
+}
+
 @media (max-width: 767px) {
   .panel {
-    padding: 14px;
+    padding: 16px;
   }
 
   .page-title {
-    font-size: 1.25rem;
+    font-size: 20px;
+  }
+
+  .page-head {
+    margin-bottom: 16px;
   }
 }
 
+/* 減少動態：取消所有轉場與動畫（含 Naive 元件），狀態改變立即呈現 */
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     transition: none !important;
     animation: none !important;
   }

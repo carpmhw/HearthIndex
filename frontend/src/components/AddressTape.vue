@@ -13,7 +13,7 @@ defineProps<{ value: string; private?: boolean; title?: string }>()
   display: inline-block;
   padding: 1px 8px;
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--text-aux);
   letter-spacing: 0.02em;
   color: var(--tape-ink);
   background: var(--tape);

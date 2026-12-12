@@ -156,10 +156,6 @@ async function save() {
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-}
-
-.error {
-  color: var(--danger);
+  gap: 8px;
 }
 </style>

@@ -5,6 +5,20 @@ import { preferences } from './preferences'
 
 const fontFamily = "'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif"
 const shared = { borderRadius: '6px', fontFamily, fontSize: '15px', fontSizeMedium: '15px' }
+// 浮層（卡片、對話框）用面板圓角 10px，與 style.css 的 --radius-panel 一致；一般控制項沿用 6px。
+const overlayRadius = { Card: { borderRadius: '10px' }, Dialog: { borderRadius: '10px' } }
+
+// 步驟條的未到／已完成步驟預設用停用色（淺 1.78:1、深 3.47:1），改用輔助文字色，仍與目前步驟有明顯區別
+function stepsSoftText(color: string): GlobalThemeOverrides['Steps'] {
+  return {
+    indicatorTextColorWait: color,
+    indicatorBorderColorWait: color,
+    headerTextColorWait: color,
+    headerTextColorFinish: color,
+    descriptionTextColorWait: color,
+    descriptionTextColorFinish: color,
+  }
+}
 
 // Naive UI 元件不讀 CSS 變數，因此淺／深兩組覆寫值手動對齊 style.css 的 token。
 const lightOverrides: GlobalThemeOverrides = {
@@ -17,7 +31,28 @@ const lightOverrides: GlobalThemeOverrides = {
     warningColor: '#b7791f',
     errorColor: '#b4332c',
     textColorBase: '#1d2433',
+    // 控制項外框比分隔線（--line #e3e7ec）深一階，空白輸入框在白底上仍可辨認
     borderColor: '#d9dee7',
+    dividerColor: '#e3e7ec',
+    bodyColor: '#ffffff',
+    tableHeaderColor: '#f6f8fa',
+  },
+  ...overlayRadius,
+  // 表頭用淡底與次要文字色，懸停列只改底色（對齊 style.css 的 .data-table）
+  DataTable: {
+    thColor: '#f6f8fa',
+    thTextColor: '#5a6478',
+    thFontWeight: '600',
+    tdColorHover: '#f6f8fa',
+    borderColor: '#e3e7ec',
+  },
+  Steps: stepsSoftText('#5a6478'),
+  // Naive 淺色標籤以狀態色直接當文字（綠 2.96:1、琥珀 3.08:1），改用各自的深色 token 讓狀態文字達 4.5:1
+  Tag: {
+    textColorSuccess: '#1f7a4d',
+    textColorWarning: '#7a4f0e',
+    textColorError: '#9a2a24',
+    textColorInfo: '#2b5f9e',
   },
 }
 
@@ -42,6 +77,16 @@ const darkOverrides: GlobalThemeOverrides = {
     inputColor: '#272a3e',
     tableColor: '#2e3144',
     tableHeaderColor: '#272a3e',
+    dividerColor: '#3f435a',
+  },
+  ...overlayRadius,
+  Steps: stepsSoftText('#a7b3c2'),
+  DataTable: {
+    thColor: '#272a3e',
+    thTextColor: '#a7b3c2',
+    thFontWeight: '600',
+    tdColorHover: '#272a3e',
+    borderColor: '#3f435a',
   },
   Button: {
     colorPrimary: '#008cb5',

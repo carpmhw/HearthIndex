@@ -104,13 +104,9 @@ async function save() {
   width: 100%;
 }
 
-.error {
-  color: var(--danger);
-}
-
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 </style>

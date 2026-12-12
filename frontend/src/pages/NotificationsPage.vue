@@ -110,7 +110,7 @@ const statusType: Record<string, 'success' | 'error' | 'warning' | 'default'> = 
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .toggle {
@@ -148,10 +148,6 @@ const statusType: Record<string, 'success' | 'error' | 'warning' | 'default'> = 
 .body {
   white-space: pre-wrap;
   margin: 4px 0 0;
-}
-
-.small {
-  font-size: 0.85rem;
 }
 
 .error {

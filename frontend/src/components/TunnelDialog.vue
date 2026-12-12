@@ -120,14 +120,10 @@ async function save() {
   font-family: var(--font-mono);
 }
 
-.error {
-  color: var(--danger);
-}
-
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 
 @media (max-width: 767px) {

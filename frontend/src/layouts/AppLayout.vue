@@ -246,7 +246,7 @@ async function onLogout() {
   min-height: 100vh;
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
-  transition: grid-template-columns 0.18s ease;
+  transition: grid-template-columns 0.15s ease;
 }
 
 .shell.is-collapsed {
@@ -263,10 +263,11 @@ async function onLogout() {
   padding: 18px 12px 14px;
   overflow-x: hidden;
   overflow-y: auto;
-  /* 視窗不夠高時才會出現捲軸；系統預設的淺灰粗捲軸在深色側欄上很突兀 */
+  /* 視窗不夠高時才會出現捲軸；系統預設的粗捲軸在側欄上很突兀 */
   scrollbar-width: thin;
   scrollbar-color: var(--nav-scrollbar) transparent;
-  background: var(--brand);
+  background: var(--nav-bg);
+  border-right: 1px solid var(--line);
   color: var(--nav-ink);
 }
 
@@ -280,7 +281,7 @@ async function onLogout() {
   align-items: center;
   gap: 10px;
   font-weight: 700;
-  font-size: 1.1rem;
+  font-size: var(--text-section);
   letter-spacing: 0.02em;
   color: inherit;
   padding: 0 8px;
@@ -314,14 +315,14 @@ async function onLogout() {
 
 .nav-title {
   padding: 0 10px 2px;
-  font-size: 0.78rem;
+  font-size: var(--text-aux);
   color: var(--nav-ink-soft);
 }
 
 /* 收合時分組標題改為細分隔線 */
 .nav-divider {
   border: 0;
-  border-top: 1px solid var(--nav-hover);
+  border-top: 1px solid var(--line);
   margin: 0 6px 8px;
 }
 
@@ -333,6 +334,9 @@ async function onLogout() {
   border-radius: 6px;
   color: inherit;
   white-space: nowrap;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .is-collapsed .nav-link {
@@ -342,7 +346,6 @@ async function onLogout() {
 
 .nav-icon {
   flex: none;
-  opacity: 0.9;
 }
 
 .nav-link:hover {
@@ -350,8 +353,10 @@ async function onLogout() {
   background: var(--nav-hover);
 }
 
+/* 目前頁面：淡主色底與主色文字；顯示名稱時文字同時加重 */
 .nav-link.active {
   background: var(--nav-active);
+  color: var(--nav-active-ink);
   font-weight: 600;
 }
 
@@ -397,8 +402,11 @@ async function onLogout() {
   background: transparent;
   color: var(--nav-ink-soft);
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--text-aux);
   cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .icon-button:hover {
@@ -436,7 +444,8 @@ async function onLogout() {
   gap: 8px;
   height: 52px;
   padding: 0 8px;
-  background: var(--brand);
+  background: var(--nav-bg);
+  border-bottom: 1px solid var(--line);
   color: var(--nav-ink);
 }
 
@@ -458,7 +467,7 @@ async function onLogout() {
   background: var(--nav-ink);
 }
 
-/* 抽屜內的導覽沿用一般面板配色 */
+/* 抽屜在一般面板上，文字用內容色；目前項目與側欄同樣以淡主色底標示 */
 .drawer-nav .nav-title {
   color: var(--ink-soft);
 }
@@ -467,9 +476,8 @@ async function onLogout() {
   color: var(--ink);
 }
 
-.drawer-nav .nav-link:hover,
 .drawer-nav .nav-link.active {
-  background: var(--accent-wash);
+  color: var(--nav-active-ink);
 }
 
 .drawer-footer {

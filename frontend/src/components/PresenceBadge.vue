@@ -15,8 +15,8 @@ defineProps<{ state: string }>()
 .presence {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 0.85rem;
+  gap: 6px;
+  font-size: var(--text-aux);
   color: var(--ink-soft);
   white-space: nowrap;
 }
