@@ -4,6 +4,8 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../api/client'
 import GraphView from '../components/GraphView.vue'
+import { useIsMobile } from '../composables/useIsMobile'
+import { flattenGraph } from '../utils/graphTree'
 
 type Kind = 'hosts' | 'exposure' | 'power' | 'zones' | 'wiring'
 
@@ -11,6 +13,11 @@ const props = defineProps<{ kind: string }>()
 const router = useRouter()
 const graph = ref<Schemas['GraphOut'] | null>(null)
 const includeRetired = ref(false)
+const isMobile = useIsMobile()
+// 手機可把節點圖切成階層清單；兩者用同一份圖資料
+const display = ref<'graph' | 'list'>('graph')
+// 聚焦的節點；換圖種時清除，切換顯示已淘汰時由 GraphView 判斷目標是否還在
+const focus = ref<string | null>(null)
 
 const KINDS: { value: Kind; label: string; hint: string }[] = [
   { value: 'hosts', label: '主機架構', hint: '實體主機 → VM／LXC → 服務' },
@@ -30,6 +37,21 @@ async function load() {
 }
 
 watch([() => props.kind, includeRetired], load, { immediate: true })
+watch(
+  () => props.kind,
+  () => (focus.value = null),
+)
+
+const KIND_LABELS: Record<string, string> = {
+  device: '設備',
+  service: '服務',
+  nginx_site: 'Nginx',
+  tunnel: 'Tunnel',
+  hostname: '公開網址',
+  url: '公開網址',
+}
+// 階層清單：依連線方向展開，共用下游與環以參照列出（見 utils/graphTree）
+const treeRows = computed(() => (graph.value ? flattenGraph(graph.value.nodes, graph.value.edges) : []))
 
 // 網段配置圖以長條呈現：依網段分組，解析節點的「已配置 / 總數」。
 const zoneGroups = computed(() => {
@@ -76,8 +98,22 @@ const zoneGroups = computed(() => {
       <p v-if="zoneGroups.length === 0" class="panel muted">尚未設定任何分區。</p>
     </template>
     <template v-else>
+      <NRadioGroup v-if="isMobile" v-model:value="display" size="small" class="display-toggle">
+        <NRadioButton value="graph" label="圖" />
+        <NRadioButton value="list" label="清單" />
+      </NRadioGroup>
       <p v-if="graph.nodes.length === 0" class="panel muted">目前沒有可畫出的關聯。</p>
-      <GraphView v-else :nodes="graph.nodes" :edges="graph.edges" />
+      <ul v-else-if="isMobile && display === 'list'" class="panel tree" data-testid="graph-list" aria-label="階層清單">
+        <li v-for="row in treeRows" :key="row.key" :data-depth="row.depth" :style="{ paddingLeft: `${row.depth * 16}px` }">
+          <span v-if="row.edgeLabel" class="edge-label">{{ row.edgeLabel }}</span>
+          <span v-else-if="row.depth" class="edge-label" aria-hidden="true" />
+          <span class="kind">{{ KIND_LABELS[row.node.kind] ?? row.node.kind }}</span>
+          <RouterLink :to="row.node.link" data-node>{{ row.node.label }}</RouterLink>
+          <span v-if="row.node.sublabel" class="muted small">{{ row.node.sublabel }}</span>
+          <span v-if="row.isRef" class="muted small">（見上方）</span>
+        </li>
+      </ul>
+      <GraphView v-else v-model:focus="focus" :nodes="graph.nodes" :edges="graph.edges" />
       <section v-if="graph.unwired.length" class="panel" aria-labelledby="unwired-title">
         <h2 id="unwired-title" class="section-title">未接線紀錄</h2>
         <p class="muted small">這些設備有網卡，但還沒填「連接到」。</p>
@@ -90,6 +126,41 @@ const zoneGroups = computed(() => {
 </template>
 
 <style scoped>
+.display-toggle {
+  align-self: flex-start;
+}
+
+/* 階層清單：以縮排表示上下游，每列可換行；連線標籤與種類用輔助文字 */
+.tree {
+  list-style: none;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tree li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.tree li:first-child {
+  border-top: 0;
+}
+
+.tree .kind,
+.tree .edge-label {
+  color: var(--ink-soft);
+  font-size: var(--text-aux);
+}
+
+.tree .edge-label::before {
+  content: '↳ ';
+}
+
 .controls {
   display: flex;
   flex-wrap: wrap;
