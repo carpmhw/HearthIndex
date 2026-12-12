@@ -87,7 +87,7 @@ const hostOptions = computed(() => devices.value.map((d) => ({ label: d.name, va
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
 }
 
 .grow {
@@ -122,19 +122,19 @@ const hostOptions = computed(() => devices.value.map((d) => ({ label: d.name, va
 
 .name {
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: 16px;
   margin-right: 4px;
 }
 
 .meta {
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 .urls {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 0.92rem;
+  font-size: var(--text-sm);
   word-break: break-all;
 }
 
@@ -144,7 +144,7 @@ const hostOptions = computed(() => devices.value.map((d) => ({ label: d.name, va
   background: var(--amber-soft);
   border-radius: 4px;
   padding: 2px 8px;
-  font-size: 0.88rem;
+  font-size: var(--text-aux);
 }
 
 @media (max-width: 767px) {

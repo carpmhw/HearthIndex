@@ -359,13 +359,13 @@ async function save(thenNext = false) {
 
 <style scoped>
 .icon-picker-spaced {
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  column-gap: 20px;
+  column-gap: 24px;
 }
 
 .picker {
@@ -378,12 +378,13 @@ async function save(thenNext = false) {
 .icon-current {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 12px;
+  margin-bottom: 24px;
 }
 
+/* 表單分段標題：與上一段留 16px，與欄位留 12px（全域 .section-title） */
 .section-title {
-  margin-top: 8px;
+  margin-top: 16px;
 }
 
 .full {
@@ -392,7 +393,8 @@ async function save(thenNext = false) {
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 </style>

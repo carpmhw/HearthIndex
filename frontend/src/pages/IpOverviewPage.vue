@@ -177,7 +177,7 @@ async function submitAssign() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .network {
@@ -214,10 +214,6 @@ async function submitAssign() {
   display: block;
   height: 100%;
   background: var(--primary);
-}
-
-.small {
-  font-size: 0.85rem;
 }
 
 .legend {
@@ -260,7 +256,7 @@ async function submitAssign() {
 
 .num {
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--text-aux);
 }
 
 .tag {
@@ -314,7 +310,7 @@ async function submitAssign() {
 
 .status {
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: var(--text-aux);
 }
 
 .t-anomaly {
@@ -327,11 +323,6 @@ async function submitAssign() {
 
 .t-free {
   color: var(--ink-soft);
-}
-
-
-.error {
-  color: var(--danger);
 }
 
 .actions {

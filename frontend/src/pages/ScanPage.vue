@@ -98,14 +98,14 @@ async function scanNow() {
     <section class="panel" aria-labelledby="runs-title">
       <h2 id="runs-title" class="section-title">掃描紀錄</h2>
       <p v-if="runs.length === 0" class="muted">還沒有掃描紀錄。按「立即掃描」試試看。</p>
-      <div v-else class="table-wrap">
-        <table class="runs" data-testid="scan-runs">
+      <div v-else class="table-scroll">
+        <table class="data-table" data-testid="scan-runs">
           <thead>
             <tr><th>時間</th><th>方式</th><th>耗時</th><th>找到</th><th>新設備</th><th>錯誤</th></tr>
           </thead>
           <tbody>
             <tr v-for="r in runs" :key="r.id" :class="{ failed: r.error }">
-              <td class="nowrap">{{ formatDateTime(r.started_at) }}</td>
+              <td>{{ formatDateTime(r.started_at) }}</td>
               <td>{{ SCAN_TRIGGER_LABELS[r.trigger] ?? r.trigger }}</td>
               <td>{{ (r.duration_ms / 1000).toFixed(1) }} 秒</td>
               <td>{{ r.error ? '—' : r.found_count }}</td>
@@ -123,12 +123,12 @@ async function scanNow() {
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  column-gap: 20px;
+  column-gap: 24px;
 }
 
 .note {
-  margin-left: 10px;
-  font-size: 0.9rem;
+  margin-left: 8px;
+  font-size: var(--text-sm);
 }
 
 .narrow {
@@ -140,32 +140,8 @@ async function scanNow() {
   justify-content: flex-end;
 }
 
-.table-wrap {
-  overflow-x: auto;
-}
-
-.runs {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.92rem;
-}
-
-.runs th,
-.runs td {
-  text-align: left;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
-}
-
-.runs th {
-  font-weight: 600;
-}
-
-.nowrap {
+/* 紀錄欄位都很短，不換行；窄螢幕時整張表在區塊內橫向捲動。錯誤訊息仍可換行 */
+.data-table td:not(.error) {
   white-space: nowrap;
-}
-
-.error {
-  color: var(--danger);
 }
 </style>

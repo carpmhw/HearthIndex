@@ -121,12 +121,12 @@ function remove() {
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 10px 20px;
+  gap: 12px 24px;
   margin: 0;
 }
 
 .facts dt {
-  font-size: 0.82rem;
+  font-size: var(--text-aux);
   color: var(--ink-soft);
 }
 
@@ -150,7 +150,7 @@ function remove() {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
-  padding: 6px 0;
+  gap: 4px 8px;
+  padding: 8px 0;
 }
 </style>

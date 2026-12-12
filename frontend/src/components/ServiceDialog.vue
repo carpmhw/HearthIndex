@@ -123,10 +123,10 @@ async function save() {
 </template>
 
 <style scoped>
-
+/* Port 欄至少 120px，窄螢幕時數字與加減鈕不被擠掉 */
 .two {
   display: grid;
-  grid-template-columns: 2fr 1fr;
+  grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr);
   gap: 12px;
 }
 
@@ -136,16 +136,12 @@ async function save() {
 
 .hint {
   margin: -8px 0 16px;
-  font-size: 0.9rem;
-}
-
-.error {
-  color: var(--danger);
+  font-size: var(--text-sm);
 }
 
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 </style>

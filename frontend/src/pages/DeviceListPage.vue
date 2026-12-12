@@ -92,7 +92,8 @@ function macs(device: Device) {
 }
 
 // 名稱欄由 NDataTable 渲染，元件的 scoped 樣式套不到，圖示與名稱的排版用行內樣式（只排版、不含顏色）
-const NAME_LINK_STYLE = 'display: inline-flex; align-items: center; gap: 6px'
+// 名稱與圖示是逐列比對的起點，以較重字呈現
+const NAME_LINK_STYLE = 'display: inline-flex; align-items: center; gap: 8px; font-weight: 600'
 
 const columns = computed<DataTableColumns<Device>>(() => [
   {
@@ -171,7 +172,7 @@ const columns = computed<DataTableColumns<Device>>(() => [
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
 }
 
@@ -187,7 +188,7 @@ const columns = computed<DataTableColumns<Device>>(() => [
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 :deep(.tapes),
@@ -198,7 +199,7 @@ const columns = computed<DataTableColumns<Device>>(() => [
 }
 
 :deep(.anomaly) {
-  font-size: 0.8rem;
+  font-size: var(--text-aux);
   color: var(--danger);
   font-weight: 600;
 }
@@ -209,28 +210,28 @@ const columns = computed<DataTableColumns<Device>>(() => [
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .card {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px 14px;
+  border-radius: var(--radius-panel);
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .name-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .card-name {
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: 16px;
 }
 
 .meta {
@@ -238,12 +239,12 @@ const columns = computed<DataTableColumns<Device>>(() => [
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 @media (max-width: 767px) {
   .filter {
-    flex: 1 1 calc(50% - 5px);
+    flex: 1 1 calc(50% - 6px);
     width: auto;
   }
 }

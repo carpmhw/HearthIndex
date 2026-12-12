@@ -57,18 +57,18 @@ onMounted(async () => {
 .head {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 12px;
 }
 
 .name {
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: 16px;
 }
 
 .hosts {
   margin: 8px 0 0;
   padding-left: 18px;
-  font-size: 0.92rem;
+  font-size: var(--text-sm);
   word-break: break-all;
 }
 </style>

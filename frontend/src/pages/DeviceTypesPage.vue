@@ -239,7 +239,7 @@ function deleteType(t: DeviceType) {
 
 <style scoped>
 .icon-picker-spaced {
-  margin-bottom: 20px;
+  margin-bottom: 24px;
 }
 
 .cat-head {
@@ -286,8 +286,6 @@ function deleteType(t: DeviceType) {
   margin-left: auto;
 }
 
-
-
 .type-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -295,13 +293,13 @@ function deleteType(t: DeviceType) {
 }
 
 .switch-note {
-  margin-left: 10px;
-  font-size: 0.85rem;
+  margin-left: 8px;
+  font-size: var(--text-aux);
 }
 
 .sub-title {
-  font-size: 1rem;
-  margin: 4px 0 10px;
+  font-size: var(--text-body);
+  margin: 8px 0 12px;
 }
 
 .field-row {
@@ -317,14 +315,10 @@ function deleteType(t: DeviceType) {
   order: 10;
 }
 
-.small {
-  font-size: 0.85rem;
-}
-
 .actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   margin-top: 16px;
 }
 

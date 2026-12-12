@@ -4,7 +4,7 @@ import { NIcon } from 'naive-ui'
 import { preferences, type Appearance } from '../preferences'
 
 // 三段式外觀切換（淺色／跟隨系統／深色），用於展開的側欄與手機抽屜；收合側欄改用單一循環按鈕。
-// tone 決定配色：側欄是深底（nav），抽屜是一般面板（panel）。
+// tone 決定配色：側欄用導覽色（nav），抽屜是一般面板（panel）。
 defineProps<{ tone: 'nav' | 'panel' }>()
 
 const OPTIONS: { value: Appearance; label: string; icon: typeof SunnyOutline }[] = [
@@ -60,7 +60,7 @@ const OPTIONS: { value: Appearance; label: string; icon: typeof SunnyOutline }[]
 
 .tone-nav .option[aria-pressed='true'] {
   background: var(--nav-active);
-  color: var(--nav-ink);
+  color: var(--nav-active-ink);
 }
 
 .tone-panel {

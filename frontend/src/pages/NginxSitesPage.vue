@@ -79,6 +79,6 @@ onMounted(async () => {
 }
 
 .meta {
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 </style>

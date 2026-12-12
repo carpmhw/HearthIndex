@@ -175,8 +175,8 @@ async function commit() {
       <NAlert type="info" :bordered="false">
         有問題的列預設不匯入。可直接修改名稱、類型、MAC、IP 後按「重新檢查」，或保持不勾選以略過。
       </NAlert>
-      <div class="panel table-wrap">
-        <table class="preview" data-testid="preview-table">
+      <div class="panel table-scroll preview-wrap">
+        <table class="data-table preview" data-testid="preview-table">
           <thead>
             <tr>
               <th>
@@ -198,12 +198,12 @@ async function commit() {
             <tr v-for="(e, i) in entries" :key="i" :class="{ bad: e.result?.issues.length }">
               <td><NCheckbox v-model:checked="e.include" :disabled="!!e.result?.issues.length" :aria-label="`匯入 ${e.row.name}`" /></td>
               <td class="muted nowrap">{{ e.row.sheet }} #{{ e.row.row_number }}</td>
-              <td><NInput v-model:value="e.row.name" size="small" /></td>
+              <td><NInput v-model:value="e.row.name" size="small" class="cell-input" /></td>
               <td>
                 <NSelect v-model:value="e.row.type_id" :options="catalog.typeOptions.value" size="small" filterable class="cell-select" :placeholder="'需指定類型'" />
               </td>
-              <td><NInput v-model:value="e.row.mac" size="small" /></td>
-              <td><NInput v-model:value="e.row.ip" size="small" /></td>
+              <td><NInput v-model:value="e.row.mac" size="small" class="cell-input mono-input" /></td>
+              <td><NInput v-model:value="e.row.ip" size="small" class="cell-input mono-input" /></td>
               <td class="nowrap">
                 <template v-if="e.result && e.result.purchase_date_precision !== 'unknown'">{{ formatPurchaseDate(e.result.purchase_date, e.result.purchase_date_precision) }}</template>
                 <span v-else class="muted">不詳</span>
@@ -242,10 +242,6 @@ async function commit() {
   font: inherit;
 }
 
-.error {
-  color: var(--danger);
-}
-
 .sheet-head {
   display: flex;
   flex-wrap: wrap;
@@ -268,39 +264,27 @@ async function commit() {
 .mapping {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 
 .map-item {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
-.table-wrap {
-  overflow-x: auto;
+/* 預覽表沿用全域 .data-table；表格貼齊面板邊緣，欄位多時在面板內橫向捲動 */
+.preview-wrap {
   padding: 0;
 }
 
 .preview {
-  border-collapse: collapse;
-  width: 100%;
   min-width: 980px;
-  font-size: 0.9rem;
 }
 
-.preview th,
 .preview td {
-  text-align: left;
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--line);
   vertical-align: middle;
-}
-
-.preview th {
-  font-weight: 600;
-  background: var(--surface-muted);
 }
 
 .preview tr.bad {
@@ -310,12 +294,22 @@ async function commit() {
 .select-all {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   white-space: nowrap;
 }
 
 .cell-select {
   min-width: 130px;
+}
+
+/* 名稱、MAC、IP 需看得到完整內容才能修正；寬度不足時由外層面板橫向捲動 */
+.cell-input {
+  min-width: 140px;
+}
+
+.mono-input {
+  min-width: 170px;
+  font-family: var(--font-mono);
 }
 
 .nowrap {
@@ -331,7 +325,7 @@ async function commit() {
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .actions.start {

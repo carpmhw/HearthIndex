@@ -377,7 +377,7 @@ function deleteAssignment(target: Assignment) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 .subtitle {
@@ -395,8 +395,8 @@ function deleteAssignment(target: Assignment) {
 .missing {
   background: var(--amber-soft);
   color: var(--amber-ink);
-  border-radius: 6px;
-  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  padding: 12px 16px;
 }
 
 /* 可收合區塊：summary 內放標題與數量，沒有資料時顯示「無」 */
@@ -418,7 +418,7 @@ function deleteAssignment(target: Assignment) {
 
 .block > summary::after {
   content: '展開';
-  font-size: 0.82rem;
+  font-size: var(--text-aux);
   color: var(--primary);
 }
 
@@ -434,7 +434,7 @@ function deleteAssignment(target: Assignment) {
   margin-left: auto;
   margin-right: 12px;
   color: var(--ink-soft);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 .summary-action {
@@ -443,10 +443,6 @@ function deleteAssignment(target: Assignment) {
 
 .strong {
   font-weight: 600;
-}
-
-.small {
-  font-size: 0.86rem;
 }
 
 .services .service {
@@ -508,7 +504,7 @@ function deleteAssignment(target: Assignment) {
   border-radius: 6px;
   color: var(--primary);
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 .upload-button input {
@@ -534,8 +530,8 @@ function deleteAssignment(target: Assignment) {
 
 .nic {
   border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  padding: 12px 16px;
 }
 
 .nic-head,
@@ -564,7 +560,7 @@ function deleteAssignment(target: Assignment) {
   background: var(--amber-soft);
   border-radius: 4px;
   padding: 1px 6px;
-  font-size: 0.88rem;
+  font-size: var(--text-aux);
   margin: 6px 0 0;
 }
 
@@ -576,18 +572,18 @@ function deleteAssignment(target: Assignment) {
 
 .wire {
   margin: 6px 0 0;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 10px 20px;
+  gap: 12px 24px;
   margin: 0;
 }
 
 .facts dt {
-  font-size: 0.82rem;
+  font-size: var(--text-aux);
   color: var(--ink-soft);
 }
 
@@ -596,7 +592,7 @@ function deleteAssignment(target: Assignment) {
 }
 
 .sub-title {
-  font-size: 0.95rem;
+  font-size: var(--text-body);
   margin: 16px 0 8px;
 }
 
@@ -615,7 +611,7 @@ function deleteAssignment(target: Assignment) {
 
 .plain li {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   padding: 6px 0;
 }
 </style>

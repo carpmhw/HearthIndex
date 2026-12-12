@@ -134,12 +134,12 @@ function removeHostname(h: Hostname) {
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 10px 20px;
+  gap: 12px 24px;
   margin: 0;
 }
 
 .facts dt {
-  font-size: 0.82rem;
+  font-size: var(--text-aux);
   color: var(--ink-soft);
 }
 
@@ -150,7 +150,7 @@ function removeHostname(h: Hostname) {
 
 .mono {
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: var(--text-aux);
 }
 
 .notes {
@@ -187,10 +187,6 @@ function removeHostname(h: Hostname) {
   word-break: break-all;
 }
 
-.small {
-  font-size: 0.88rem;
-}
-
 .spacer {
   flex: 1;
 }
@@ -203,7 +199,7 @@ function removeHostname(h: Hostname) {
   gap: 4px;
   margin: 8px 0 0;
   padding: 0;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 .path li:not(:last-child)::after {

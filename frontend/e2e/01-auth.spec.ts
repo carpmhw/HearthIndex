@@ -8,7 +8,13 @@ test('首次設定 → 登出 → 登入', async ({ page }) => {
   await page.fill('input[name=password]', 'short')
   await page.fill('input[name=confirm]', 'short')
   await page.getByRole('button', { name: '建立帳號' }).click()
-  await expect(page.getByRole('alert')).toContainText('12')
+  // 密碼規則錯誤顯示在密碼欄位下方
+  await expect(page.locator('.n-form-item', { has: page.locator('input[name=password]') })).toContainText('至少需要 12 個字元')
+
+  await page.fill('input[name=password]', ADMIN.password)
+  await page.fill('input[name=confirm]', 'different password')
+  await page.getByRole('button', { name: '建立帳號' }).click()
+  await expect(page.locator('.n-form-item', { has: page.locator('input[name=confirm]') })).toContainText('兩次輸入的密碼不一致')
 
   await page.fill('input[name=password]', ADMIN.password)
   await page.fill('input[name=confirm]', ADMIN.password)

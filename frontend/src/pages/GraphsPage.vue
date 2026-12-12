@@ -107,7 +107,7 @@ const zoneGroups = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 .bars {
@@ -146,14 +146,10 @@ const zoneGroups = computed(() => {
   background: var(--primary);
 }
 
-.small {
-  font-size: 0.88rem;
-}
-
 .unwired {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 14px;
+  gap: 8px 16px;
 }
 
 @media (max-width: 767px) {

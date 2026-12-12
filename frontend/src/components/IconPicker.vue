@@ -59,7 +59,7 @@ const model = defineModel<DeviceIconKey | null>({ required: true })
   background: var(--panel);
   color: var(--ink);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: var(--text-aux);
   line-height: 1.3;
   text-align: center;
   cursor: pointer;

@@ -206,7 +206,7 @@ async function submitBind() {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .host {
@@ -235,7 +235,7 @@ async function submitBind() {
 }
 
 .meta {
-  font-size: 0.88rem;
+  font-size: var(--text-aux);
 }
 
 .warn {
@@ -244,7 +244,7 @@ async function submitBind() {
   background: var(--amber-soft);
   border-radius: 4px;
   padding: 4px 8px;
-  font-size: 0.88rem;
+  font-size: var(--text-aux);
 }
 
 .host-main p {
@@ -257,7 +257,6 @@ async function submitBind() {
   align-items: flex-start;
   gap: 6px;
 }
-
 
 .actions {
   display: flex;

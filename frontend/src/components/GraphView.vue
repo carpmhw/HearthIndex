@@ -59,7 +59,7 @@ function onNodeClick(event: NodeMouseEvent) {
   height: min(70vh, 640px);
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-panel);
 }
 
 /* Vue Flow 內建樣式是淺色寫死的，以 token 覆寫連線、標籤、連接點與縮放按鈕，讓深色模式也清楚 */
@@ -109,7 +109,7 @@ function onNodeClick(event: NodeMouseEvent) {
   border-left: 4px solid var(--ink-soft);
   border-radius: 6px;
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: var(--text-aux);
   line-height: 1.3;
 }
 
@@ -121,7 +121,7 @@ function onNodeClick(event: NodeMouseEvent) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.7rem;
+  font-size: 12px;
   color: var(--ink-soft);
 }
 
@@ -133,13 +133,14 @@ function onNodeClick(event: NodeMouseEvent) {
 }
 
 .sub {
-  font-size: 0.75rem;
+  font-size: 12px;
   color: var(--ink-soft);
 }
 
-/* 節點種類以左側色條區分，種類名稱也以文字標示 */
+/* 節點種類以左側色條區分，種類名稱也以文字標示。
+   設備用主色：深色導覽底色與面板幾乎相同，借用會讓色條看不見 */
 .k-device {
-  border-left-color: var(--brand);
+  border-left-color: var(--primary);
 }
 
 .k-service {

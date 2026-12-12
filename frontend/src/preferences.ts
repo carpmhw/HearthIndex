@@ -84,12 +84,13 @@ export function createPreferences(storage: StorageLike | null, media: MediaLike 
 }
 
 // 讓 <html data-theme>、color-scheme 與瀏覽器列顏色跟著外觀變動；初始值已由 index.html 的內嵌腳本設定。
+// 瀏覽器列顏色等於 style.css 各外觀的 --nav-bg（側欄與手機頂列底色），三處色值必須一致。
 export function bindDocumentTheme(prefs: Preferences): void {
   watchEffect(() => {
     const theme = prefs.resolved.value
     document.documentElement.dataset.theme = theme
     document.documentElement.style.colorScheme = theme
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#151829' : '#1f3a5c')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#151829' : '#f6f8fa')
   })
 }
 

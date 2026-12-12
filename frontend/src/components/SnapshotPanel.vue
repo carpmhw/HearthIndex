@@ -96,46 +96,46 @@ const changes = computed(() => (current.value ? diffLines(previous.value?.conten
 </template>
 
 <style scoped>
-.small {
-  font-size: 0.88rem;
-}
-
 .mono :deep(textarea),
 .diff {
   font-family: var(--font-mono);
-  font-size: 0.85rem;
-}
-
-.error {
-  color: var(--danger);
+  font-size: var(--text-aux);
 }
 
 .actions {
   display: flex;
   justify-content: flex-end;
-  margin: 10px 0;
+  margin: 12px 0;
 }
 
 .sub-title {
-  font-size: 0.95rem;
+  font-size: var(--text-body);
   margin: 8px 0;
 }
 
 .versions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .version {
   font: inherit;
-  font-size: 0.85rem;
-  padding: 3px 10px;
+  font-size: var(--text-aux);
+  padding: 4px 12px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: var(--panel);
+  color: var(--ink);
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.version:hover {
+  border-color: var(--primary);
 }
 
 .version.active {
@@ -148,8 +148,9 @@ const changes = computed(() => (current.value ? diffLines(previous.value?.conten
   padding: 12px;
   background: var(--surface-muted);
   border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow-x: auto;
+  border-radius: var(--radius-control);
+  /* 長設定行在區塊內橫向捲動、過長時縱向捲動，不撐寬頁面 */
+  overflow: auto;
   white-space: pre;
   max-height: 420px;
 }
