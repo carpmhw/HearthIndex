@@ -73,7 +73,7 @@ function remove() {
         <div><dt>備份方式</dt><dd>{{ service.backup_method ?? '—' }}</dd></div>
         <div>
           <dt>監控網址</dt>
-          <dd><a v-if="service.monitor_url" :href="service.monitor_url" target="_blank" rel="noopener">{{ service.monitor_url }}</a><template v-else>—</template></dd>
+          <dd><a v-if="service.monitor_url" :href="service.monitor_url" target="_blank" rel="noopener">{{ service.monitor_url }}</a><template v-else>未設定</template></dd>
         </div>
       </dl>
       <p v-if="service.notes" class="notes">{{ service.notes }}</p>
@@ -97,7 +97,7 @@ function remove() {
 
     <section class="panel" aria-labelledby="proxy-title">
       <h2 id="proxy-title" class="section-title">反向代理</h2>
-      <p v-if="!service.reverse_proxies.length" class="muted">無</p>
+      <p v-if="!service.reverse_proxies.length" class="muted">尚無相關紀錄。</p>
       <ul class="plain">
         <li v-for="p in service.reverse_proxies" :key="p.id">
           <RouterLink :to="`/nginx-sites/${p.id}`">{{ p.server_name }}:{{ p.listen_port }}</RouterLink>

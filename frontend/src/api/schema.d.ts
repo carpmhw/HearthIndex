@@ -1364,6 +1364,7 @@ export interface components {
             icon_override: ("router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic") | null;
             /** Parent Chain */
             parent_chain: components["schemas"]["Ref"][];
+            inherited_power: components["schemas"]["InheritedPower"] | null;
             /** Children */
             children: components["schemas"]["DeviceChild"][];
             /** Powered Devices */
@@ -1606,6 +1607,7 @@ export interface components {
             icon_override: ("router" | "switch" | "access_point" | "board" | "rack" | "nas" | "server" | "desktop" | "hypervisor" | "vm" | "container" | "hdd" | "ssd" | "memory" | "ups" | "cloud" | "phone" | "smart_home" | "tv" | "tablet" | "laptop" | "game" | "speaker" | "camera" | "doorbell" | "plug" | "bulb" | "sensor" | "printer" | "watch" | "headphones" | "streamer" | "generic") | null;
             /** Parent Chain */
             parent_chain: components["schemas"]["Ref"][];
+            inherited_power: components["schemas"]["InheritedPower"] | null;
             /** Children */
             children: components["schemas"]["DeviceChild"][];
             /** Powered Devices */
@@ -1925,6 +1927,18 @@ export interface components {
              * @default
              */
             purchase_source: string;
+        };
+        /** InheritedPower */
+        InheritedPower: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "host" | "provider" | "none";
+            host: components["schemas"]["Ref"] | null;
+            /** Power Supply */
+            power_supply: ("ups" | "mains" | "battery" | "unknown") | null;
+            power_source: components["schemas"]["Ref"] | null;
         };
         /** InterfaceIn */
         InterfaceIn: {

@@ -40,7 +40,7 @@ test('設備表單的安裝於、供電方式與位置選單', async ({ page }) 
   await page.getByRole('button', { name: '新增設備' }).click()
   await expect(page.getByRole('heading', { name: 'PK-硬碟' })).toBeVisible()
   await expect(page.getByTestId('power-supply')).toHaveText('市電')
-  await expect(page.getByText('儲藏室PK')).toBeVisible()
+  await expect(page.getByTestId('device-summary')).toContainText('儲藏室PK')
   await expect(page.getByRole('navigation', { name: '安裝位置' })).toContainText('PK-NAS')
 
   // UPS 才出現供電設備選單，且預設只列 UPS；位置可輸入新值
@@ -58,7 +58,7 @@ test('設備表單的安裝於、供電方式與位置選單', async ({ page }) 
   await page.getByRole('button', { name: '新增設備' }).click()
   await expect(page.getByRole('heading', { name: 'PK-路由器' })).toBeVisible()
   await expect(page.getByTestId('power-supply')).toHaveText('PK-UPS')
-  await expect(page.getByText('陽台PK')).toBeVisible()
+  await expect(page.getByTestId('device-summary')).toContainText('陽台PK')
 })
 
 test('設備表單只在必填欄位顯示必填標記', async ({ page }) => {

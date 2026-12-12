@@ -77,10 +77,10 @@ const statusType: Record<string, 'success' | 'error' | 'warning' | 'default'> = 
         <h2 id="quiet-title" class="section-title">靜音時段</h2>
         <p class="muted">時段內產生的通知會延後到結束後送出，不會遺失。時區：{{ settings.timezone }}</p>
         <div class="quiet">
-          <label class="toggle"><NSwitch v-model:value="quiet.enabled" />啟用</label>
-          <NTimePicker v-model:formatted-value="quiet.start" value-format="HH:mm" format="HH:mm" :disabled="!quiet.enabled" class="time" />
+          <label class="toggle"><NSwitch v-model:value="quiet.enabled" aria-label="啟用靜音時段" />啟用</label>
+          <NTimePicker v-model:formatted-value="quiet.start" data-control-label="靜音開始時間" value-format="HH:mm" format="HH:mm" :disabled="!quiet.enabled" class="time" />
           <span>到</span>
-          <NTimePicker v-model:formatted-value="quiet.end" value-format="HH:mm" format="HH:mm" :disabled="!quiet.enabled" class="time" />
+          <NTimePicker v-model:formatted-value="quiet.end" data-control-label="靜音結束時間" value-format="HH:mm" format="HH:mm" :disabled="!quiet.enabled" class="time" />
           <NButton @click="saveQuiet">儲存</NButton>
         </div>
       </section>

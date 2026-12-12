@@ -155,13 +155,13 @@ async function commit() {
           <h2 class="section-title">分頁：{{ sheet.name }}（{{ sheet.rows.length }} 列）</h2>
           <label class="sheet-type">
             設備類型
-            <NSelect v-model:value="sheet.typeId" :options="catalog.typeOptions.value" filterable clearable placeholder="可在預覽中逐列指定" class="type-select" />
+            <NSelect v-model:value="sheet.typeId" data-control-label="設備類型" :options="catalog.typeOptions.value" filterable clearable placeholder="可在預覽中逐列指定" class="type-select" />
           </label>
         </div>
         <div class="mapping">
           <label v-for="(header, col) in sheet.headers" :key="col" class="map-item">
             <span class="muted">{{ header || `第 ${col + 1} 欄` }}</span>
-            <NSelect :value="sheet.mapping[col] ?? ''" :options="fieldOptions" size="small" @update:value="(v: string) => (sheet.mapping[col] = v || null)" />
+            <NSelect :value="sheet.mapping[col] ?? ''" :data-control-label="`${header || `第 ${col + 1} 欄`} 對應欄位`" :options="fieldOptions" size="small" @update:value="(v: string) => (sheet.mapping[col] = v || null)" />
           </label>
         </div>
       </section>
@@ -198,12 +198,12 @@ async function commit() {
             <tr v-for="(e, i) in entries" :key="i" :class="{ bad: e.result?.issues.length }">
               <td><NCheckbox v-model:checked="e.include" :disabled="!!e.result?.issues.length" :aria-label="`匯入 ${e.row.name}`" /></td>
               <td class="muted nowrap">{{ e.row.sheet }} #{{ e.row.row_number }}</td>
-              <td><NInput v-model:value="e.row.name" size="small" class="cell-input" /></td>
+              <td><NInput v-model:value="e.row.name" size="small" class="cell-input" :data-control-label="`${e.row.sheet} 第 ${e.row.row_number} 列名稱`" /></td>
               <td>
-                <NSelect v-model:value="e.row.type_id" :options="catalog.typeOptions.value" size="small" filterable class="cell-select" :placeholder="'需指定類型'" />
+                <NSelect v-model:value="e.row.type_id" :data-control-label="`${e.row.sheet} 第 ${e.row.row_number} 列類型`" :options="catalog.typeOptions.value" size="small" filterable class="cell-select" :placeholder="'需指定類型'" />
               </td>
-              <td><NInput v-model:value="e.row.mac" size="small" class="cell-input mono-input" /></td>
-              <td><NInput v-model:value="e.row.ip" size="small" class="cell-input mono-input" /></td>
+              <td><NInput v-model:value="e.row.mac" size="small" class="cell-input mono-input" :data-control-label="`${e.row.sheet} 第 ${e.row.row_number} 列 MAC`" /></td>
+              <td><NInput v-model:value="e.row.ip" size="small" class="cell-input mono-input" :data-control-label="`${e.row.sheet} 第 ${e.row.row_number} 列 IP`" /></td>
               <td class="nowrap">
                 <template v-if="e.result && e.result.purchase_date_precision !== 'unknown'">{{ formatPurchaseDate(e.result.purchase_date, e.result.purchase_date_precision) }}</template>
                 <span v-else class="muted">不詳</span>

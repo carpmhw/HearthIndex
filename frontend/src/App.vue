@@ -31,6 +31,8 @@ const lightOverrides: GlobalThemeOverrides = {
     warningColor: '#b7791f',
     errorColor: '#b4332c',
     textColorBase: '#1d2433',
+    // 空值提示用輔助文字色（對齊 style.css 的 --ink-soft）；Naive 預設淺色只有 1.78:1。輸入框、選單、日期、數值欄與浮層都讀這個值
+    placeholderColor: '#5a6478',
     // 控制項外框比分隔線（--line #e3e7ec）深一階，空白輸入框在白底上仍可辨認
     borderColor: '#d9dee7',
     dividerColor: '#e3e7ec',
@@ -69,6 +71,8 @@ const darkOverrides: GlobalThemeOverrides = {
     warningColor: '#ffb83c',
     errorColor: '#ff6f6b',
     textColorBase: '#cfddf0',
+    // 深色提示同樣對齊 --ink-soft；在輸入框底 #272a3e 上 6.6:1，Naive 預設約 3.4:1
+    placeholderColor: '#a7b3c2',
     borderColor: '#3f435a',
     bodyColor: '#1f2237',
     cardColor: '#2e3144',

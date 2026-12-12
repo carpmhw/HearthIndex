@@ -12,6 +12,7 @@ async function deviceId(page: import('@playwright/test').Page, name: string) {
 
 test('上傳 PDF 附件、預覽並出現在打包檔', async ({ page }) => {
   await page.goto(`/devices/${await deviceId(page, 'NAS-2')}`)
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '附件' }).click()
   const section = page.getByTestId('section-attachments')
   await section.locator('summary').click()
   await page.getByTestId('attachment-input').setInputFiles({ name: '發票.pdf', mimeType: 'application/pdf', buffer: PDF })
@@ -26,11 +27,14 @@ test('上傳 PDF 附件、預覽並出現在打包檔', async ({ page }) => {
   expect((await archive.body()).includes(Buffer.from('NAS-2/'))).toBeTruthy()
 })
 
-test('設備詳細頁：桌面展開有資料的區塊，手機只展開網路與服務', async ({ page }) => {
+test('設備詳細頁：桌面各分頁展開有資料的區塊，手機只展開網路與服務', async ({ page }) => {
   const id = await deviceId(page, 'Proxmox-1')
   await page.goto(`/devices/${id}`)
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '服務' }).click()
   await expect(page.getByTestId('section-services')).toHaveAttribute('open', '')
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '關聯設備' }).click()
   await expect(page.getByTestId('section-children')).toHaveAttribute('open', '')
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '附件' }).click()
   await expect(page.getByTestId('section-attachments')).not.toHaveAttribute('open', '')
   await expect(page.getByTestId('section-attachments').locator('summary')).toContainText('無')
 

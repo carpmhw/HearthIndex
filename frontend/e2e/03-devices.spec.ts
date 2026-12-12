@@ -16,6 +16,8 @@ test('新增、搜尋與刪除設備', async ({ page }) => {
   await dateInput.press('Enter')
   await page.getByRole('button', { name: '新增設備' }).click()
   await expect(page.getByRole('heading', { name: '書房 NAS' })).toBeVisible()
+  // 購買日在桌面的「購買與保固」分頁
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '購買與保固' }).click()
   await expect(page.getByText('2019 年', { exact: true })).toBeVisible()
 
   await page.goto('/devices')
@@ -26,7 +28,9 @@ test('新增、搜尋與刪除設備', async ({ page }) => {
 
   await page.getByLabel('搜尋設備').fill('書房')
   await page.getByRole('link', { name: '書房 NAS' }).click()
-  await page.getByRole('button', { name: '刪除' }).first().click()
+  // 刪除在「更多」選單
+  await page.getByRole('button', { name: '更多' }).click()
+  await page.getByRole('menuitem', { name: '刪除設備' }).click()
   await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click()
   // 回到清單時會還原剛才的搜尋關鍵字（瀏覽期間保留篩選），所以網址可能帶 ?q=
   await expect(page).toHaveURL(/\/devices(\?|$)/)
@@ -49,8 +53,11 @@ test('硬碟安裝於 NAS 時無法刪除 NAS', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: '安裝位置' })).toContainText('NAS-1')
 
   await page.goto(nasUrl)
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '關聯設備' }).click()
   await expect(page.getByTestId('children')).toContainText('硬碟 A')
-  await page.getByRole('button', { name: '刪除' }).first().click()
+  // 刪除在「更多」選單
+  await page.getByRole('button', { name: '更多' }).click()
+  await page.getByRole('menuitem', { name: '刪除設備' }).click()
   await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click()
   await expect(page.locator('.n-message')).toContainText('硬碟 A')
 })

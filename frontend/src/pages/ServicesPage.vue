@@ -2,7 +2,7 @@
 import { NButton, NInput, NSelect, NSkeleton, NTag } from 'naive-ui'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, unwrap, type Schemas } from '../api/client'
+import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import ServiceDialog from '../components/ServiceDialog.vue'
 import { DEPLOY_LABELS, EXPOSURE_LABELS, toOptions } from '../utils/format'
 
@@ -12,6 +12,8 @@ const router = useRouter()
 const services = ref<Service[] | null>(null)
 const devices = ref<Schemas['DeviceOut'][]>([])
 const dialog = ref(false)
+// 最近一次查詢失敗的訊息；成功後清空。失敗時保留篩選，使用者可重試或修改條件
+const loadError = ref<string | null>(null)
 const filters = reactive({
   q: '',
   host_device_id: null as number | null,
@@ -19,20 +21,33 @@ const filters = reactive({
   exposure: null as Service['exposure'] | null,
 })
 
-// 依篩選條件查詢服務。
+// 依篩選條件查詢服務；這裡是頁面與 API 的邊界，失敗時改顯示錯誤與重試，而不是讓清單停在載入中。
 async function load() {
-  services.value = await unwrap(
-    api.GET('/api/services', {
-      params: {
-        query: {
-          q: filters.q,
-          host_device_id: filters.host_device_id ?? undefined,
-          deploy_method: filters.deploy_method ?? undefined,
-          exposure: filters.exposure ?? undefined,
+  loadError.value = null
+  try {
+    services.value = await unwrap(
+      api.GET('/api/services', {
+        params: {
+          query: {
+            q: filters.q,
+            host_device_id: filters.host_device_id ?? undefined,
+            deploy_method: filters.deploy_method ?? undefined,
+            exposure: filters.exposure ?? undefined,
+          },
         },
-      },
-    }),
-  )
+      }),
+    )
+  } catch (e) {
+    loadError.value = e instanceof ApiError ? e.message : '無法連線到伺服器'
+  }
+}
+
+// 是否有任何搜尋或篩選條件；用來區分「完全沒有紀錄」與「查無符合」
+const filtering = computed(() => !!filters.q.trim() || filters.host_device_id !== null || filters.deploy_method !== null || filters.exposure !== null)
+
+// 清除搜尋與篩選，回到全部服務
+function clearFilters() {
+  Object.assign(filters, { q: '', host_device_id: null, deploy_method: null, exposure: null })
 }
 
 watch(filters, load, { deep: true })
@@ -54,13 +69,21 @@ const hostOptions = computed(() => devices.value.map((d) => ({ label: d.name, va
 
     <div class="panel filters">
       <NInput v-model:value="filters.q" placeholder="搜尋名稱或公開網址" clearable class="grow" :input-props="{ 'aria-label': '搜尋服務' }" />
-      <NSelect v-model:value="filters.host_device_id" :options="hostOptions" placeholder="執行主機" clearable filterable class="filter" />
-      <NSelect v-model:value="filters.deploy_method" :options="toOptions(DEPLOY_LABELS)" placeholder="部署方式" clearable class="filter" />
-      <NSelect v-model:value="filters.exposure" :options="toOptions(EXPOSURE_LABELS)" placeholder="對外方式" clearable class="filter" />
+      <NSelect v-model:value="filters.host_device_id" :options="hostOptions" data-control-label="執行主機" placeholder="執行主機" clearable filterable class="filter" />
+      <NSelect v-model:value="filters.deploy_method" :options="toOptions(DEPLOY_LABELS)" data-control-label="部署方式" placeholder="部署方式" clearable class="filter" />
+      <NSelect v-model:value="filters.exposure" :options="toOptions(EXPOSURE_LABELS)" data-control-label="對外方式" placeholder="對外方式" clearable class="filter" />
     </div>
 
-    <NSkeleton v-if="!services" text :repeat="4" />
-    <div v-else-if="services.length === 0" class="panel muted">沒有符合條件的服務。</div>
+    <div v-if="loadError" class="panel state" role="alert" data-testid="services-error">
+      <span>無法載入服務：{{ loadError }}</span>
+      <NButton @click="load">重試</NButton>
+    </div>
+    <div v-else-if="!services" data-testid="services-loading"><NSkeleton text :repeat="4" /></div>
+    <div v-else-if="services.length === 0 && filtering" class="panel state muted" data-testid="services-no-match">
+      <span>查無符合條件的服務，請調整搜尋或篩選條件。</span>
+      <NButton @click="clearFilters">清除條件</NButton>
+    </div>
+    <div v-else-if="services.length === 0" class="panel muted" data-testid="services-empty">還沒有服務紀錄。按「新增服務」登記第一個服務。</div>
     <ul v-else class="list" data-testid="service-list">
       <li v-for="s in services" :key="s.id" class="panel item">
         <div class="head">
@@ -84,6 +107,15 @@ const hostOptions = computed(() => devices.value.map((d) => ({ label: d.name, va
 </template>
 
 <style scoped>
+/* 讀取失敗與查無符合：說明在左、可執行的操作在右，窄螢幕換行 */
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;

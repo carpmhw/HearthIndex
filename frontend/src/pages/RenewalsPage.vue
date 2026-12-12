@@ -164,10 +164,11 @@ async function saveSettings() {
     <p class="muted">網域、VPS、憑證與訂閱的到期日。系統每天檢查，依提前天數透過 Telegram 提醒。</p>
 
     <div class="filters">
-      <NSelect v-model:value="kind" :options="toOptions(RENEWAL_KIND_LABELS)" placeholder="全部類型" clearable class="kind-filter" />
+      <NSelect v-model:value="kind" :options="toOptions(RENEWAL_KIND_LABELS)" data-control-label="類型" placeholder="全部類型" clearable class="kind-filter" />
     </div>
 
     <NSkeleton v-if="!items" text :repeat="4" />
+    <div v-else-if="items.length === 0 && kind" class="panel muted">查無這個類型的到期項目，請改選其他類型或清除篩選。</div>
     <div v-else-if="items.length === 0" class="panel muted">還沒有到期項目。</div>
     <ul v-else class="panel list" data-testid="renewal-list">
       <li v-for="item in items" :key="item.id">

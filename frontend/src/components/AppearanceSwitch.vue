@@ -72,6 +72,12 @@ const OPTIONS: { value: Appearance; label: string; icon: typeof SunnyOutline }[]
   color: var(--ink-soft);
 }
 
+/* 抽屜只在手機出現，三個選項放大到 44×44 觸控區 */
+.tone-panel .option {
+  width: 44px;
+  height: 44px;
+}
+
 .tone-panel .option[aria-pressed='true'] {
   background: var(--panel);
   color: var(--primary);

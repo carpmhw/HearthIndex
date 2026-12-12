@@ -70,13 +70,22 @@ def normalize_purchase_date(value: date | None, precision: str) -> date | None:
 
 # 檢查安裝於／供電來源：目標須存在、不可指向自己，且安裝於不能形成循環；
 # 供電設備只在供電方式為 UPS 時有意義（市電、電池不建檔）。不限制目標的類型，表單篩選只是輸入輔助。
+# 非實體設備的供電跟隨宿主，不能有自己的供電方式或供電設備；回 422 而不是改寫，避免 API 送出的值被默默吞掉。
 def validate_relations(
     db: Session,
     device_id: int | None,
+    is_physical: bool,
     installed_in_id: int | None,
     power_supply: str,
     power_source_id: int | None,
 ) -> None:
+    if not is_physical and (power_supply != "unknown" or power_source_id is not None):
+        raise AppError(
+            422,
+            "virtual_device_power",
+            "非實體設備的供電跟隨宿主，不需設定供電方式或供電設備",
+            field="power_supply",
+        )
     for field, target_id in (
         ("installed_in_id", installed_in_id),
         ("power_source_id", power_source_id),
