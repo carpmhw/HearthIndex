@@ -3,12 +3,16 @@
 import re
 from collections.abc import Callable
 from datetime import date
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
 from app.models import Device, DeviceType, Interface, NginxSite, Renewal, Service, Tunnel
+
+if TYPE_CHECKING:
+    from app.schemas import DeviceIn
 
 INACTIVE_STATUSES = {"retired", "transferred"}
 
@@ -187,7 +191,24 @@ def delete_device(db: Session, device: Device) -> None:
     db.delete(device)
 
 
-# 待補資料：可信度為推估或不詳，或實體設備缺序號／購買日；已淘汰與已轉出不列入。回傳缺少項目。
+# 必須在日期正規化前檢查，避免「不詳」清掉實值而掩蓋矛盾的輸入。
+def validate_unavailable_data(body: "DeviceIn") -> None:
+    if body.serial_number_reason and body.serial_number:
+        raise AppError(
+            422, "serial_number_conflict", "已填序號，請取消缺值原因", field="serial_number_reason"
+        )
+    if body.purchase_date_unavailable and (
+        body.purchase_date is not None or body.purchase_date_precision != "unknown"
+    ):
+        raise AppError(
+            422,
+            "purchase_date_conflict",
+            "已有購買日期或精確度，請取消無法確認",
+            field="purchase_date_unavailable",
+        )
+
+
+# 缺值原因只排除對應欄位，不能代替整台設備的資料核實。
 def missing_items(device: Device) -> list[str]:
     if device.status in INACTIVE_STATUSES:
         return []
@@ -195,9 +216,9 @@ def missing_items(device: Device) -> list[str]:
     if device.confidence in ("estimated", "unknown"):
         missing.append("confidence")
     if device.type.is_physical:
-        if not device.serial_number:
+        if not device.serial_number and not device.serial_number_reason:
             missing.append("serial_number")
-        if device.purchase_date_precision == "unknown":
+        if device.purchase_date_precision == "unknown" and not device.purchase_date_unavailable:
             missing.append("purchase_date")
     return missing
 

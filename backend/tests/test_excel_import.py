@@ -89,6 +89,8 @@ def test_commit_imports_selected_rows(client):
     assert response.json() == {"imported": 7}
     devices = {d["name"]: d for d in client.get("/api/devices").json()}
     assert devices["手機 A"]["confidence"] == "estimated"
+    assert devices["手機 A"]["serial_number_reason"] is None
+    assert devices["手機 A"]["purchase_date_unavailable"] is False
     nic = devices["手機 A"]["interfaces"][0]
     assert nic["mac"] == "A4:83:E7:00:00:01"
     assert nic["ip_assignments"][0]["ip"] == "192.168.50.50"

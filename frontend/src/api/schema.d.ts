@@ -1303,6 +1303,8 @@ export interface components {
             model: string | null;
             /** Serial Number */
             serial_number: string | null;
+            /** Serial Number Reason */
+            serial_number_reason: ("unavailable" | "none") | null;
             /** Location */
             location: string | null;
             /**
@@ -1317,6 +1319,8 @@ export interface components {
              * @enum {string}
              */
             purchase_date_precision: "day" | "month" | "year" | "unknown";
+            /** Purchase Date Unavailable */
+            purchase_date_unavailable: boolean;
             /** Purchase Source */
             purchase_source: string | null;
             /** Price */
@@ -1392,6 +1396,8 @@ export interface components {
             model?: string | null;
             /** Serial Number */
             serial_number?: string | null;
+            /** Serial Number Reason */
+            serial_number_reason?: ("unavailable" | "none") | null;
             /** Location */
             location?: string | null;
             /**
@@ -1408,6 +1414,11 @@ export interface components {
              * @enum {string}
              */
             purchase_date_precision: "day" | "month" | "year" | "unknown";
+            /**
+             * Purchase Date Unavailable
+             * @default false
+             */
+            purchase_date_unavailable: boolean;
             /** Purchase Source */
             purchase_source?: string | null;
             /** Price */
@@ -1459,6 +1470,8 @@ export interface components {
             model: string | null;
             /** Serial Number */
             serial_number: string | null;
+            /** Serial Number Reason */
+            serial_number_reason: ("unavailable" | "none") | null;
             /** Location */
             location: string | null;
             /**
@@ -1473,6 +1486,8 @@ export interface components {
              * @enum {string}
              */
             purchase_date_precision: "day" | "month" | "year" | "unknown";
+            /** Purchase Date Unavailable */
+            purchase_date_unavailable: boolean;
             /** Purchase Source */
             purchase_source: string | null;
             /** Price */
@@ -1546,6 +1561,8 @@ export interface components {
             model: string | null;
             /** Serial Number */
             serial_number: string | null;
+            /** Serial Number Reason */
+            serial_number_reason: ("unavailable" | "none") | null;
             /** Location */
             location: string | null;
             /**
@@ -1560,6 +1577,8 @@ export interface components {
              * @enum {string}
              */
             purchase_date_precision: "day" | "month" | "year" | "unknown";
+            /** Purchase Date Unavailable */
+            purchase_date_unavailable: boolean;
             /** Purchase Source */
             purchase_source: string | null;
             /** Price */

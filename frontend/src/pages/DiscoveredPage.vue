@@ -67,6 +67,7 @@ async function submitRegister() {
               power_supply: 'unknown',
               confidence: 'unknown',
               purchase_date_precision: 'unknown',
+              purchase_date_unavailable: false,
               attributes: {},
               notes: host.vendor ? `廠牌：${host.vendor}` : null,
             },

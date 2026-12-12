@@ -13,6 +13,7 @@ from app.services.devices import missing_items
 
 DeviceStatus = Literal["active", "idle", "retired", "transferred"]
 Confidence = Literal["confirmed", "estimated", "unknown"]
+SerialNumberReason = Literal["unavailable", "none"]
 DatePrecision = Literal["day", "month", "year", "unknown"]
 PowerSupply = Literal["ups", "mains", "battery", "unknown"]
 ConnectionType = Literal["wired", "2.4g", "5g", "6g"]
@@ -49,10 +50,12 @@ class DeviceIn(BaseModel):
     power_source_id: int | None = None
     model: OptionalText = None
     serial_number: OptionalText = None
+    serial_number_reason: SerialNumberReason | None = None
     location: OptionalText = None
     status: DeviceStatus = "active"
     purchase_date: date | None = None
     purchase_date_precision: DatePrecision = "unknown"
+    purchase_date_unavailable: bool = False
     purchase_source: OptionalText = None
     price: float | None = Field(default=None, ge=0)
     warranty_expires_on: date | None = None
@@ -120,10 +123,12 @@ class DeviceOut(BaseModel):
     power_source: Ref | None
     model: str | None
     serial_number: str | None
+    serial_number_reason: SerialNumberReason | None
     location: str | None
     status: DeviceStatus
     purchase_date: date | None
     purchase_date_precision: DatePrecision
+    purchase_date_unavailable: bool
     purchase_source: str | None
     price: float | None
     warranty_expires_on: date | None
@@ -243,10 +248,12 @@ def device_fields(
         "power_source": _ref(lookup(device.power_source_id)),
         "model": device.model,
         "serial_number": device.serial_number,
+        "serial_number_reason": device.serial_number_reason,
         "location": device.location,
         "status": device.status,
         "purchase_date": device.purchase_date,
         "purchase_date_precision": device.purchase_date_precision,
+        "purchase_date_unavailable": device.purchase_date_unavailable,
         "purchase_source": device.purchase_source,
         "price": device.price,
         "warranty_expires_on": device.warranty_expires_on,

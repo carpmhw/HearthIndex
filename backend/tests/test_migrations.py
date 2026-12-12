@@ -176,6 +176,24 @@ def test_upgrade_keeps_existing_cloud_provider_type(tmp_path):
     )
 
 
+def test_unavailable_defaults(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0009")
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "舊 NAS", "type": "NAS", "supply": "unknown", "source": None},
+        )
+        command.upgrade(config, "head")
+        row = conn.execute(text("SELECT * FROM devices WHERE id = 1")).one()
+        assert row.purchase_date_unavailable == 0
+        assert row.serial_number_reason is None
+    engine.dispose()
+
+
 def test_upgrade_creates_cloud_category_when_missing(tmp_path):
     def prepare(conn):
         # 使用者把「雲端」類別改了名

@@ -93,10 +93,12 @@ class Device(Base):
     icon: Mapped[str | None] = mapped_column(String(32))
     model: Mapped[str | None] = mapped_column(String(128))
     serial_number: Mapped[str | None] = mapped_column(String(128))
+    serial_number_reason: Mapped[str | None] = mapped_column(String(16))
     location: Mapped[str | None] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(16), default="active")
     purchase_date: Mapped[date | None] = mapped_column(Date)
     purchase_date_precision: Mapped[str] = mapped_column(String(8), default="unknown")
+    purchase_date_unavailable: Mapped[bool] = mapped_column(default=False, server_default=false())
     purchase_source: Mapped[str | None] = mapped_column(String(128))
     price: Mapped[float | None]
     warranty_expires_on: Mapped[date | None] = mapped_column(Date)
