@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { NButton, NInput, NPopover, NSkeleton, NTag, useDialog, useMessage } from 'naive-ui'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, toApiError, unwrap, type Schemas } from '../api/client'
+import { pageDetail } from '../router'
 import DeviceIcon from '../components/DeviceIcon.vue'
 import DeviceSequenceNav from '../components/DeviceSequenceNav.vue'
 import AddressTape from '../components/AddressTape.vue'
@@ -48,6 +49,14 @@ const ipDialog = ref({ show: false, interfaceId: 0, target: null as Assignment |
 async function load() {
   device.value = await unwrap(api.GET('/api/devices/{device_id}/overview', { params: { path: { device_id: props.id } } }))
 }
+
+// 分頁標題的設備名稱：只用已載入且與目前這台相符的資料（不用未儲存的表單或頁面上的文字）；
+// 切換中仍留著上一台、或讀取失敗時都對不上，標題回到通用的「設備詳細」
+watchEffect(() => {
+  pageDetail.value = device.value?.id === props.id ? { path: `/devices/${props.id}`, name: device.value.name } : null
+})
+// 離開詳情就收回名稱，之後再回到同一台也要等重新載入才顯示
+onBeforeUnmount(() => (pageDetail.value = null))
 
 // 桌面分類分頁；手機不用分頁，所有分段依序列出。
 type TabKey = 'overview' | 'network' | 'relations' | 'services' | 'purchase' | 'attachments'

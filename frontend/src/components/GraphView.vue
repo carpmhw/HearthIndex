@@ -1,25 +1,31 @@
 <script setup lang="ts">
 import { Controls } from '@vue-flow/controls'
 import '@vue-flow/controls/dist/style.css'
-import { Handle, Position, VueFlow, type NodeMouseEvent, type VueFlowStore } from '@vue-flow/core'
+import { Handle, Position, VueFlow, getRectOfNodes, getTransformForBounds, type VueFlowStore } from '@vue-flow/core'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import { NButton, NSelect } from 'naive-ui'
-import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DeviceIcon from './DeviceIcon.vue'
 import { useIsMobile } from '../composables/useIsMobile'
-import { NODE_HEIGHT, layoutGraph, type GraphEdgeIn, type GraphNodeIn } from '../utils/graphLayout'
+import { NODE_HEIGHT, NODE_WIDTH, layoutGraph, type GraphEdgeIn, type GraphNodeIn } from '../utils/graphLayout'
 
-// 共用關聯圖：自動排版、可縮放平移，點節點前往對應詳細頁。
+// 共用關聯圖：自動排版、可縮放平移，節點是前往對應詳細頁的連結（點擊與鍵盤 Enter 共用）。
 // focus 為聚焦的節點 id（由父層持有，換圖時由父層清除）；聚焦只改變強調樣式，不改資料範圍、不攔截點擊跳轉。
 const props = defineProps<{ nodes: GraphNodeIn[]; edges: GraphEdgeIn[]; focus: string | null }>()
 const emit = defineEmits<{ 'update:focus': [value: string | null] }>()
-const router = useRouter()
 const isMobile = useIsMobile()
 const layout = computed(() => layoutGraph(props.nodes, props.edges))
 const container = ref<HTMLElement | null>(null)
 let flow: VueFlowStore | null = null
+
+// 節點名稱字級（.node 的 var(--text-aux)）與縮放後的最低可讀字級
+const LABEL_FONT_SIZE = 13
+const MIN_READABLE_PX = 12
+
+// 視野模式：auto 由程式維持可讀視野；fit 是使用者選的適應全部；manual 是使用者自行平移或縮放。
+// 畫布尺寸改變時 auto 重算、fit 重新容納整圖、manual 不動；重設縮放與換圖（VueFlow 重建）回到 auto。
+let mode: 'auto' | 'fit' | 'manual' = 'auto'
 
 const KIND_LABELS: Record<string, string> = {
   device: '設備',
@@ -30,17 +36,19 @@ const KIND_LABELS: Record<string, string> = {
   url: '公開網址',
 }
 
-function onNodeClick(event: NodeMouseEvent) {
-  router.push(event.node.data.link)
-}
-
-// 可讀視野：以第一個根節點（沒有上游；沒有根就取第一個節點）靠左置中、100% 縮放，名稱維持原字級。
-// 手機初次顯示與「重設縮放」用這個；桌面空間夠，初次與重設都適應整張圖。
+// 可讀視野：非手機先以 Vue Flow 適應全部的同一套算法估算整圖倍率，名稱仍達 12px 就直接容納整圖；
+// 否則（含手機）以第一個根節點（沒有上游；沒有根就取第一個節點）靠左置中、100% 縮放，其他節點靠平移查看。
+// 依實際畫布而非斷點判斷，側欄開合、圖的大小不同都能涵蓋。空圖沒有節點，不調整。
 function readableView() {
   if (!flow || !container.value) return
-  if (!isMobile.value) {
-    flow.fitView()
-    return
+  const measured = flow.getNodes.value.filter((n) => n.dimensions.width && n.dimensions.height)
+  if (!isMobile.value && measured.length) {
+    const { width, height } = flow.dimensions.value
+    const fit = getTransformForBounds(getRectOfNodes(measured), width, height, flow.minZoom.value, flow.maxZoom.value)
+    if (fit.zoom * LABEL_FONT_SIZE >= MIN_READABLE_PX) {
+      flow.setViewport(fit)
+      return
+    }
   }
   const targets = new Set(props.edges.map((e) => e.target))
   const root = layout.value.nodes.find((n) => !targets.has(n.id)) ?? layout.value.nodes[0]
@@ -48,13 +56,65 @@ function readableView() {
   flow.setViewport({ x: 16 - root.position.x, y: container.value.clientHeight / 2 - root.position.y - NODE_HEIGHT / 2, zoom: 1 })
 }
 
+// VueFlow 依節點組合重建時會再次觸發，因此換圖也回到自動模式
 function onPaneReady(instance: VueFlowStore) {
   flow = instance
+  mode = 'auto'
   readableView()
 }
 
 function fitAll() {
+  mode = 'fit'
   flow?.fitView()
+}
+
+function resetZoom() {
+  mode = 'auto'
+  readableView()
+}
+
+// 使用者以拖曳、滾輪或縮放按鈕改變視野後，尺寸變動不再覆蓋其選擇。
+// Vue Flow 只在使用者操作（有來源事件）時發出 move-end，程式設定的視野不會誤判為手動。
+function onUserMove() {
+  mode = 'manual'
+}
+
+// 觀察畫布容器而非視窗：側欄開合與跨斷點都會改變畫布寬度。同一畫格內的多次變更合併處理，忽略零尺寸（隱藏中）
+let frame = 0
+const resizeObserver = new ResizeObserver((entries) => {
+  const { width, height } = entries[0].contentRect
+  if (!width || !height) return
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    if (mode === 'auto') readableView()
+    else if (mode === 'fit') flow?.fitView()
+  })
+})
+onMounted(() => resizeObserver.observe(container.value!))
+onBeforeUnmount(() => {
+  resizeObserver.disconnect()
+  cancelAnimationFrame(frame)
+})
+
+// 鍵盤焦點移到節點連結時，只平移（維持倍率）讓節點完整進入畫布；已在畫面內就不動，也不切換視野模式。
+// 以排版座標與目前視野計算，不受瀏覽器聚焦時的捲動影響
+function onFocusIn(event: FocusEvent) {
+  const id = (event.target as HTMLElement).closest<HTMLElement>('.vue-flow__node')?.dataset.id
+  const node = layout.value.nodes.find((n) => n.id === id)
+  if (!flow || !node) return
+  const { x, y, zoom } = flow.getViewport()
+  const { width, height } = flow.dimensions.value
+  const left = node.position.x * zoom + x
+  const top = node.position.y * zoom + y
+  if (left >= 0 && top >= 0 && left + NODE_WIDTH * zoom <= width && top + NODE_HEIGHT * zoom <= height) return
+  flow.setCenter(node.position.x + NODE_WIDTH / 2, node.position.y + NODE_HEIGHT / 2, { zoom })
+}
+
+// 瀏覽器把焦點元素捲入畫面時也會捲動 overflow: hidden 的畫布容器，造成節點與連線錯位；一律歸零，改由視野平移呈現
+function onInnerScroll(event: Event) {
+  const el = event.target as HTMLElement
+  el.scrollLeft = 0
+  el.scrollTop = 0
 }
 
 // 聚焦節點的直接上游與下游（只看相鄰一層）
@@ -96,7 +156,7 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
   <div class="graph-wrap">
     <div class="toolbar">
       <NButton size="small" @click="fitAll">適應全部</NButton>
-      <NButton size="small" @click="readableView">重設縮放</NButton>
+      <NButton size="small" @click="resetZoom">重設縮放</NButton>
       <NSelect
         :value="focus"
         :options="focusOptions"
@@ -112,27 +172,38 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
     <p v-if="related" class="focus-summary" aria-live="polite" data-testid="focus-summary">
       聚焦 {{ labelOf(focus!) }}：上游 {{ related.upstream.map(labelOf).join('、') || '無' }}；下游 {{ related.downstream.map(labelOf).join('、') || '無' }}
     </p>
-    <div ref="container" class="graph" data-testid="graph">
+    <!-- 節點外框不可聚焦也不可選取，Tab 與 Enter 交給節點內的連結，避免同一節點兩個焦點、一次操作導覽兩次 -->
+    <div ref="container" class="graph" data-testid="graph" @focusin="onFocusIn" @scroll.capture="onInnerScroll">
       <VueFlow
         :key="layout.nodes.map((n) => n.id).join()"
         :nodes="flowNodes"
         :edges="flowEdges"
         :nodes-draggable="false"
         :nodes-connectable="false"
+        :nodes-focusable="false"
+        :edges-focusable="false"
+        :elements-selectable="false"
         :min-zoom="0.2"
         @pane-ready="onPaneReady"
-        @node-click="onNodeClick"
+        @move-end="onUserMove"
       >
         <template #node-entity="{ data }">
           <Handle type="target" :position="Position.Left" />
-          <div class="node" :class="`k-${data.kind}`" :data-testid="`graph-node`" :title="`前往 ${data.label}`">
+          <RouterLink
+            :to="data.link"
+            class="node"
+            :class="`k-${data.kind}`"
+            data-testid="graph-node"
+            :title="`前往 ${data.label}`"
+            :aria-label="`${KIND_LABELS[data.kind] ?? data.kind} ${data.label}${data.sublabel ? `，${data.sublabel}` : ''}：前往詳細頁`"
+          >
             <span class="kind"><DeviceIcon v-if="data.icon" :icon="data.icon" :size="14" />{{ KIND_LABELS[data.kind] }}</span>
             <span class="label">{{ data.label }}</span>
             <span v-if="data.sublabel" class="sub">{{ data.sublabel }}</span>
-          </div>
+          </RouterLink>
           <Handle type="source" :position="Position.Right" />
         </template>
-        <Controls :show-interactive="false" :show-fit-view="false" />
+        <Controls :show-interactive="false" :show-fit-view="false" @zoom-in="onUserMove" @zoom-out="onUserMove" />
       </VueFlow>
     </div>
   </div>
@@ -234,6 +305,9 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
   cursor: pointer;
   font-size: var(--text-aux);
   line-height: 1.3;
+  text-decoration: none;
+  /* 節點外框不可選取時 Vue Flow 會關掉外框的指標事件，連結本身要重新接收點擊 */
+  pointer-events: all;
 }
 
 .node:hover {

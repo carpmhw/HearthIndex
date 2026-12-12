@@ -288,6 +288,116 @@ test.describe('手機觸控區', () => {
   })
 })
 
+test.describe('手機名稱編輯按鈕', () => {
+  const LONG = 'UI-長名稱-用來確認很長的名稱在手機上會換行而不會遮住相鄰的刪除按鈕ABCDEFG'
+  type Row = { id: number; name: string }
+
+  // 在真實清單後附加短名「AP」與長名的複本（只改 id 與名稱），不寫入資料庫，避免影響後面的測試
+  async function withNames(page: Page) {
+    const clone = <T extends Row>(item: T, id: number, name: string): T => ({ ...item, id, name })
+    await page.route('**/api/networks', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const nets = (await (await route.fetch()).json()) as { zones: Row[] }[]
+      const zones = nets.find((n) => n.zones.length)!.zones
+      zones.push(clone(zones[0], 99001, 'AP'), clone(zones[0], 99002, LONG))
+      await route.fulfill({ json: nets })
+    })
+    await page.route('**/api/renewals*', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const items = (await (await route.fetch()).json()) as Row[]
+      items.push(clone(items[0], 99001, 'AP'), clone(items[0], 99002, LONG))
+      await route.fulfill({ json: items })
+    })
+    await page.route('**/api/device-categories', async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const cats = (await (await route.fetch()).json()) as { types: Row[] }[]
+      const types = cats.find((c) => c.types.some((t) => t.name === 'AP'))!.types
+      types.push(clone(types[0], 99002, LONG))
+      await route.fulfill({ json: cats })
+    })
+  }
+
+  // 三種名稱按鈕與同列的刪除按鈕
+  const PAGES: { label: string; path: string; row: (p: Page, name: string) => [Locator, Locator] }[] = [
+    {
+      label: '分區',
+      path: '/networks',
+      row: (p, name) => {
+        const li = p.locator('.zones li', { has: p.locator('button.zone-name', { hasText: new RegExp(`^${name}$`) }) }).first()
+        return [li.locator('button.zone-name'), li.getByRole('button', { name: '刪除', exact: true })]
+      },
+    },
+    {
+      label: '到期項目',
+      path: '/renewals',
+      row: (p, name) => {
+        const li = p.getByTestId('renewal-list').locator('li', { has: p.locator('button.name', { hasText: new RegExp(`^${name}$`) }) }).first()
+        return [li.locator('button.name'), li.getByRole('button', { name: '刪除', exact: true })]
+      },
+    },
+    {
+      label: '設備類型',
+      path: '/device-types',
+      row: (p, name) => {
+        const li = p.locator('.types li', { has: p.locator('.type-link', { hasText: new RegExp(`^${name}$`) }) }).first()
+        return [li.locator('.type-link'), li.getByRole('button', { name: '刪除', exact: true })]
+      },
+    },
+  ]
+
+  for (const width of [360, 767]) {
+    test(`${width}px 分區、到期項目、設備類型的名稱按鈕至少 44×44，點內緣只編輯該筆，刪除可取消`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await withNames(page)
+      for (const { label, path, row } of PAGES) {
+        await page.goto(path)
+        for (const name of ['AP', LONG]) {
+          const [edit, del] = row(page, name)
+          await expect(edit).toBeVisible()
+          const a = (await edit.boundingBox())!
+          const b = (await del.boundingBox())!
+          test.info().annotations.push({ type: '名稱按鈕尺寸', description: `${width}px ${label}「${name.slice(0, 8)}」 ${a.width.toFixed(0)}×${a.height.toFixed(0)}` })
+          expect(a.width, `${label}「${name}」寬`).toBeGreaterThanOrEqual(44)
+          expect(a.height, `${label}「${name}」高`).toBeGreaterThanOrEqual(44)
+          expect(b.height, `${label}刪除高`).toBeGreaterThanOrEqual(44)
+          expect(overlaps(a, b), `${label}「${name}」與刪除重疊`).toBe(false)
+
+          // 點按鈕內緣（左上角往內 2px）只開啟該筆的編輯
+          await edit.click({ position: { x: 2, y: 2 } })
+          const dialog = page.getByRole('dialog')
+          await expect(dialog).toBeVisible()
+          await expect(dialog).not.toContainText('確定刪除')
+          await expect(dialog.getByRole('textbox', { name: '名稱' }).first()).toHaveValue(name)
+          await page.keyboard.press('Escape')
+          await expect(dialog).toHaveCount(0)
+        }
+        const [, del] = row(page, 'AP')
+        await del.click()
+        const confirm = page.getByRole('dialog')
+        await expect(confirm).toBeVisible()
+        await confirm.getByRole('button', { name: '取消' }).click()
+        await expect(confirm).toHaveCount(0)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${label}水平溢出`).toBe(0)
+      }
+    })
+  }
+
+  test('768px 名稱按鈕維持精簡且不與刪除重疊', async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 800 })
+    await withNames(page)
+    for (const { label, path, row } of PAGES) {
+      await page.goto(path)
+      for (const name of ['AP', LONG]) {
+        const [edit, del] = row(page, name)
+        const a = (await edit.boundingBox())!
+        // 長名稱在桌面可能換成兩行，只以短名確認回到精簡高度
+        if (name === 'AP') expect(a.height, `${label}「${name}」`).toBeLessThan(44)
+        expect(overlaps(a, (await del.boundingBox())!), `${label}「${name}」與刪除重疊`).toBe(false)
+      }
+    }
+  })
+})
+
 test.describe('缺值與空狀態', () => {
   test('設備：缺值為「—」，在線「未知」、可信度「不詳」，收合摘要「無」，展開空區段為「尚無相關紀錄」', async ({ page }) => {
     await page.goto(`/devices/${await deviceId(page, 'UI-感測器-03')}`)
