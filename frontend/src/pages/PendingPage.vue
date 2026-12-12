@@ -17,10 +17,11 @@ onMounted(async () => {
       <h1 class="page-title">待補資料</h1>
     </div>
     <p class="muted">
-      資料可信度為推估或不詳、或實體設備缺少序號與購買日的設備。可從機身標籤、MAC 前綴、電商訂單或電子發票找線索。
+      這裡列出資料可信度為「推估」或「不詳」的設備，以及缺少序號或購買日的實體設備。
+      在編輯設備時標記「無法確認」或「無序號」，就能停止該項提醒，其他項目仍會列出。
     </p>
     <NSkeleton v-if="!pending" text :repeat="5" />
-    <div v-else-if="pending.length === 0" class="panel muted">所有設備的資料都已補齊。</div>
+    <div v-else-if="pending.length === 0" class="panel muted">目前沒有待補資料。</div>
     <ul v-else class="panel list" data-testid="pending-list">
       <li v-for="item in pending" :key="item.id">
         <div>

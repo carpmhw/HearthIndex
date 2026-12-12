@@ -103,7 +103,9 @@ const basicFacts = computed(() =>
   device.value
     ? [
         { label: '型號', value: device.value.model ?? '—' },
-        { label: '序號', value: device.value.serial_number ?? '—' },
+        { label: '序號', value: device.value.serial_number_reason
+          ? device.value.serial_number_reason === 'none' ? '無序號' : '無法確認'
+          : device.value.serial_number ?? '—' },
         { label: '位置', value: device.value.location ?? '—' },
         { label: '資料可信度', value: CONFIDENCE_LABELS[device.value.confidence] },
       ]
@@ -112,7 +114,9 @@ const basicFacts = computed(() =>
 const purchaseFacts = computed(() =>
   device.value
     ? [
-        { label: '購買日', value: formatPurchaseDate(device.value.purchase_date, device.value.purchase_date_precision) },
+        { label: '購買日', value: device.value.purchase_date_unavailable
+          ? '無法確認'
+          : formatPurchaseDate(device.value.purchase_date, device.value.purchase_date_precision) },
         { label: '購買來源', value: device.value.purchase_source ?? '—' },
         { label: '價格', value: device.value.price === null ? '—' : String(device.value.price) },
         { label: '保固到期', value: device.value.warranty_expires_on ?? '—' },
