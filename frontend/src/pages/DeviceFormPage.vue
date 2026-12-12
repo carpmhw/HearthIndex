@@ -14,13 +14,15 @@ import {
   NSwitch,
   useMessage,
 } from 'naive-ui'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import DeviceIcon from '../components/DeviceIcon.vue'
 import DeviceSequenceNav from '../components/DeviceSequenceNav.vue'
+import FormGroup from '../components/FormGroup.vue'
 import IconPicker from '../components/IconPicker.vue'
 import { useCatalog } from '../composables/useCatalog'
+import { useIsMobile } from '../composables/useIsMobile'
 import { deviceListSession } from '../deviceListSession'
 import { DEVICE_ICONS, type DeviceIconKey } from '../utils/deviceIcons'
 import {
@@ -51,6 +53,35 @@ const showAllParents = ref(false)
 const showAllPower = ref(false)
 // 圖示選擇器預設收起，只顯示目前圖示；33 個選項在手機上很長
 const showIconPicker = ref(false)
+const isMobile = useIsMobile()
+
+// 手機上可收合的低頻分組；桌面一律展開。只是畫面狀態，換設備時重設為收合
+type GroupKey = 'purchase' | 'attributes' | 'other'
+const openGroups = reactive<Record<GroupKey, boolean>>({ purchase: false, attributes: false, other: false })
+
+// 後端錯誤欄位所在的可收合分組；其他欄位在預設展開的分組內
+const FIELD_GROUPS: Record<string, GroupKey> = {
+  purchase_date_precision: 'purchase',
+  purchase_date: 'purchase',
+  purchase_source: 'purchase',
+  price: 'purchase',
+  warranty_expires_on: 'purchase',
+  notes: 'other',
+}
+
+// 儲存失敗時：展開錯誤所在分組，等畫面更新後把焦點帶到第一個標成錯誤的欄位
+async function revealError(field: string | null) {
+  if (!field) return
+  const key = field.startsWith('attributes.') ? 'attributes' : FIELD_GROUPS[field]
+  if (key) openGroups[key] = true
+  await nextTick()
+  // 先找真正的輸入框：日期、數值欄的外框也帶 tabindex，聚焦外框不會進入輸入狀態；選單沒有輸入框才用可聚焦的選取區
+  const blank = document.querySelector('.n-form-item-blank--error')
+  const control =
+    blank?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea') ?? blank?.querySelector<HTMLElement>('[tabindex="0"]')
+  control?.focus()
+  control?.scrollIntoView({ block: 'center' })
+}
 
 const form = reactive({
   name: '',
@@ -93,6 +124,7 @@ watch(
     if (!id) return
     fieldError.value = null
     showIconPicker.value = false
+    Object.assign(openGroups, { purchase: false, attributes: false, other: false })
     loading.value = true
     await loadDevice(id)
     loading.value = false
@@ -194,6 +226,7 @@ async function save(thenNext = false) {
   fieldError.value = null
   if (!form.type_id) {
     fieldError.value = { field: 'type_id', message: '請選擇類型' }
+    await revealError('type_id')
     return
   }
   saving.value = true
@@ -209,6 +242,7 @@ async function save(thenNext = false) {
     if (!(e instanceof ApiError)) throw e
     fieldError.value = { field: e.field, message: e.message }
     if (!e.field) message.error(e.message)
+    await revealError(e.field)
   } finally {
     saving.value = false
   }
@@ -222,91 +256,107 @@ async function save(thenNext = false) {
       <h1 class="page-title">{{ id ? '編輯設備' : '新增設備' }}</h1>
     </div>
     <NSkeleton v-if="loading" text :repeat="8" />
-    <form v-else class="panel" @submit.prevent="save()">
+    <form v-else class="panel device-form" @submit.prevent="save()">
       <NForm label-placement="top">
-        <div class="grid">
-          <NFormItem label="名稱" required :feedback="feedback('name')" :validation-status="status('name')">
-            <NInput v-model:value="form.name" placeholder="例：客廳電視" :input-props="{ name: 'name' }" />
-          </NFormItem>
-          <NFormItem label="類型" required :feedback="feedback('type_id')" :validation-status="status('type_id')">
-            <NSelect v-model:value="form.type_id" :options="catalog.typeOptions.value" filterable placeholder="選擇類型" data-testid="type-select" />
-          </NFormItem>
-          <NFormItem label="狀態">
-            <NSelect v-model:value="form.status" :options="toOptions(STATUS_LABELS)" />
-          </NFormItem>
-          <NFormItem label="資料可信度">
-            <NRadioGroup v-model:value="form.confidence">
-              <NRadioButton v-for="o in toOptions(CONFIDENCE_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
-            </NRadioGroup>
-          </NFormItem>
-          <NFormItem label="位置">
-            <NSelect
-              :value="form.location || null"
-              :options="locationOptions"
-              filterable
-              tag
-              clearable
-              placeholder="選擇或輸入新位置"
-              data-testid="location-select"
-              @update:value="(v: string | null) => (form.location = v ?? '')"
-            />
-          </NFormItem>
-          <NFormItem label="型號">
-            <NInput v-model:value="form.model" :input-props="{ name: 'model' }" />
-          </NFormItem>
-          <NFormItem label="序號">
-            <NInput v-model:value="form.serial_number" :input-props="{ name: 'serial_number' }" />
-          </NFormItem>
-          <NFormItem label="安裝於" :feedback="feedback('installed_in_id')" :validation-status="status('installed_in_id')">
-            <div class="picker">
-              <NSelect v-model:value="form.installed_in_id" :options="parentOptions" filterable clearable placeholder="例：硬碟裝在哪台 NAS" data-testid="installed-in-select" />
-              <NCheckbox v-model:checked="showAllParents" size="small">顯示全部設備</NCheckbox>
+        <!-- 分組順序與新增、編輯相同；手機預設收合購買與保固、類型屬性與其他資訊 -->
+        <FormGroup id="fg-basic" title="基本資料">
+          <div class="grid">
+            <NFormItem label="名稱" required :feedback="feedback('name')" :validation-status="status('name')">
+              <NInput v-model:value="form.name" placeholder="例：客廳電視" :input-props="{ name: 'name' }" />
+            </NFormItem>
+            <NFormItem label="類型" required :feedback="feedback('type_id')" :validation-status="status('type_id')">
+              <NSelect v-model:value="form.type_id" :options="catalog.typeOptions.value" filterable placeholder="選擇類型" data-testid="type-select" />
+            </NFormItem>
+            <NFormItem label="狀態">
+              <NSelect v-model:value="form.status" :options="toOptions(STATUS_LABELS)" />
+            </NFormItem>
+            <NFormItem label="資料可信度">
+              <NRadioGroup v-model:value="form.confidence">
+                <NRadioButton v-for="o in toOptions(CONFIDENCE_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
+              </NRadioGroup>
+            </NFormItem>
+            <NFormItem label="位置">
+              <NSelect
+                :value="form.location || null"
+                :options="locationOptions"
+                filterable
+                tag
+                clearable
+                placeholder="選擇或輸入新位置"
+                data-testid="location-select"
+                @update:value="(v: string | null) => (form.location = v ?? '')"
+              />
+            </NFormItem>
+            <NFormItem label="型號">
+              <NInput v-model:value="form.model" :input-props="{ name: 'model' }" />
+            </NFormItem>
+            <NFormItem label="序號">
+              <NInput v-model:value="form.serial_number" :input-props="{ name: 'serial_number' }" />
+            </NFormItem>
+          </div>
+          <div class="icon-row">
+            <span class="icon-label">圖示</span>
+            <div class="icon-current">
+              <DeviceIcon :icon="shownIcon" :size="22" />
+              <span data-testid="icon-current">{{ form.icon_override ? DEVICE_ICONS[form.icon_override].label : `跟隨類型（${DEVICE_ICONS[typeIcon].label}）` }}</span>
+              <NButton size="small" @click="showIconPicker = !showIconPicker">{{ showIconPicker ? '收起' : '變更圖示' }}</NButton>
             </div>
-          </NFormItem>
-          <NFormItem v-if="hasOwnPower" label="供電方式">
-            <NRadioGroup v-model:value="form.power_supply">
-              <NRadioButton v-for="o in toOptions(POWER_SUPPLY_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
-            </NRadioGroup>
-          </NFormItem>
-          <NFormItem v-if="hasOwnPower && form.power_supply === 'ups'" label="供電設備" :feedback="feedback('power_source_id')" :validation-status="status('power_source_id')">
-            <div class="picker">
-              <NSelect v-model:value="form.power_source_id" :options="powerOptions" filterable clearable placeholder="接在哪台 UPS" data-testid="power-source-select" />
-              <NCheckbox v-model:checked="showAllPower" size="small">顯示全部設備</NCheckbox>
-            </div>
-          </NFormItem>
-        </div>
+            <IconPicker class="icon-picker-spaced" v-if="showIconPicker" v-model="form.icon_override" :follow-icon="typeIcon" />
+          </div>
+        </FormGroup>
 
-        <h2 class="section-title">圖示</h2>
-        <div class="icon-current">
-          <DeviceIcon :icon="shownIcon" :size="22" />
-          <span data-testid="icon-current">{{ form.icon_override ? DEVICE_ICONS[form.icon_override].label : `跟隨類型（${DEVICE_ICONS[typeIcon].label}）` }}</span>
-          <NButton size="small" @click="showIconPicker = !showIconPicker">{{ showIconPicker ? '收起' : '變更圖示' }}</NButton>
-        </div>
-        <IconPicker class="icon-picker-spaced" v-if="showIconPicker" v-model="form.icon_override" :follow-icon="typeIcon" />
+        <FormGroup id="fg-install" title="安裝與供電">
+          <div class="grid">
+            <NFormItem label="安裝於" :feedback="feedback('installed_in_id')" :validation-status="status('installed_in_id')">
+              <div class="picker">
+                <NSelect v-model:value="form.installed_in_id" :options="parentOptions" filterable clearable placeholder="例：硬碟裝在哪台 NAS" data-testid="installed-in-select" />
+                <NCheckbox v-model:checked="showAllParents" size="small">顯示全部設備</NCheckbox>
+              </div>
+            </NFormItem>
+            <NFormItem v-if="hasOwnPower" label="供電方式">
+              <NRadioGroup v-model:value="form.power_supply">
+                <NRadioButton v-for="o in toOptions(POWER_SUPPLY_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
+              </NRadioGroup>
+            </NFormItem>
+            <NFormItem v-if="hasOwnPower && form.power_supply === 'ups'" label="供電設備" :feedback="feedback('power_source_id')" :validation-status="status('power_source_id')">
+              <div class="picker">
+                <NSelect v-model:value="form.power_source_id" :options="powerOptions" filterable clearable placeholder="接在哪台 UPS" data-testid="power-source-select" />
+                <NCheckbox v-model:checked="showAllPower" size="small">顯示全部設備</NCheckbox>
+              </div>
+            </NFormItem>
+          </div>
+        </FormGroup>
 
-        <h2 class="section-title">購買與保固</h2>
-        <div class="grid">
-          <NFormItem label="購買日精確度">
-            <NRadioGroup v-model:value="form.purchase_date_precision">
-              <NRadioButton v-for="o in toOptions(PRECISION_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
-            </NRadioGroup>
-          </NFormItem>
-          <NFormItem v-if="form.purchase_date_precision !== 'unknown'" label="購買日" :feedback="feedback('purchase_date')" :validation-status="status('purchase_date')">
-            <NDatePicker v-model:value="form.purchase_date" :type="pickerType" clearable class="full" />
-          </NFormItem>
-          <NFormItem label="購買來源">
-            <NInput v-model:value="form.purchase_source" placeholder="例：電商、實體店" />
-          </NFormItem>
-          <NFormItem label="價格" :feedback="feedback('price')" :validation-status="status('price')">
-            <NInputNumber v-model:value="form.price" :min="0" clearable class="full" />
-          </NFormItem>
-          <NFormItem label="保固到期日">
-            <NDatePicker v-model:value="form.warranty_expires_on" type="date" clearable class="full" />
-          </NFormItem>
-        </div>
+        <FormGroup id="fg-purchase" title="購買與保固" :collapsible="isMobile" :open="openGroups.purchase" @toggle="openGroups.purchase = !openGroups.purchase">
+          <div class="grid">
+            <NFormItem label="購買日精確度">
+              <NRadioGroup v-model:value="form.purchase_date_precision">
+                <NRadioButton v-for="o in toOptions(PRECISION_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
+              </NRadioGroup>
+            </NFormItem>
+            <NFormItem v-if="form.purchase_date_precision !== 'unknown'" label="購買日" :feedback="feedback('purchase_date')" :validation-status="status('purchase_date')">
+              <NDatePicker v-model:value="form.purchase_date" :type="pickerType" clearable class="full" />
+            </NFormItem>
+            <NFormItem label="購買來源">
+              <NInput v-model:value="form.purchase_source" placeholder="例：電商、實體店" />
+            </NFormItem>
+            <NFormItem label="價格" :feedback="feedback('price')" :validation-status="status('price')">
+              <NInputNumber v-model:value="form.price" :min="0" clearable class="full" />
+            </NFormItem>
+            <NFormItem label="保固到期日">
+              <NDatePicker v-model:value="form.warranty_expires_on" type="date" clearable class="full" />
+            </NFormItem>
+          </div>
+        </FormGroup>
 
-        <template v-if="definitions.length">
-          <h2 class="section-title">{{ catalog.typeById(form.type_id)?.name }} 專屬欄位</h2>
+        <FormGroup
+          v-if="definitions.length"
+          id="fg-attributes"
+          :title="`${catalog.typeById(form.type_id)?.name} 專屬欄位`"
+          :collapsible="isMobile"
+          :open="openGroups.attributes"
+          @toggle="openGroups.attributes = !openGroups.attributes"
+        >
           <div class="grid">
             <NFormItem
               v-for="def in definitions"
@@ -346,13 +396,16 @@ async function save(thenNext = false) {
               <NInput v-else :value="(form.attributes[def.key] as string | null) ?? ''" @update:value="(v: string) => (form.attributes[def.key] = v)" />
             </NFormItem>
           </div>
-        </template>
+        </FormGroup>
 
-        <NFormItem label="備註">
-          <NInput v-model:value="form.notes" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" />
-        </NFormItem>
+        <FormGroup id="fg-other" title="其他資訊" :collapsible="isMobile" :open="openGroups.other" @toggle="openGroups.other = !openGroups.other">
+          <NFormItem label="備註">
+            <NInput v-model:value="form.notes" type="textarea" :autosize="{ minRows: 2, maxRows: 8 }" />
+          </NFormItem>
+        </FormGroup>
       </NForm>
-      <div class="actions">
+      <!-- 手機時黏在視窗底部，捲動長表單仍可儲存；位於表單流的最後，捲到底時不會蓋住最後一個欄位 -->
+      <div class="actions" data-testid="form-actions">
         <NButton @click="router.back()">取消</NButton>
         <NButton type="primary" attr-type="submit" :loading="saving">{{ id ? '儲存' : '新增設備' }}</NButton>
         <NButton v-if="id" :disabled="!position?.next" :loading="saving" @click="save(true)">儲存並編輯下一台</NButton>
@@ -363,7 +416,7 @@ async function save(thenNext = false) {
 
 <style scoped>
 .icon-picker-spaced {
-  margin-bottom: 24px;
+  margin-top: 12px;
 }
 
 .grid {
@@ -379,16 +432,20 @@ async function save(thenNext = false) {
   width: 100%;
 }
 
-.icon-current {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
+.icon-row {
+  margin-bottom: 8px;
 }
 
-/* 表單分段標題：與上一段留 16px，與欄位留 12px（全域 .section-title） */
-.section-title {
-  margin-top: 16px;
+.icon-label {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.icon-current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
 }
 
 .full {
@@ -400,5 +457,21 @@ async function save(thenNext = false) {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+  margin-top: 16px;
+}
+
+/* 手機儲存列：黏在視窗底部（sticky 而非 fixed，仍佔表單最後的位置，捲到底不蓋住欄位）；
+   左右延伸到面板邊緣並留安全區。全域 scroll-padding 讓聚焦的欄位停在儲存列上方 */
+@media (max-width: 767px) {
+  .actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    margin: 16px -16px -16px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 var(--radius-panel) var(--radius-panel);
+    background: var(--panel);
+  }
 }
 </style>

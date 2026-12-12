@@ -14,6 +14,7 @@ test('新增 Uptime Kuma 並在 VPS 設備頁看到', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Uptime Kuma' })).toBeVisible()
 
   await page.goto(`/devices/${vps.id}`)
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '服務' }).click()
   await expect(page.getByTestId('section-services')).toContainText('Uptime Kuma')
 })
 
@@ -73,6 +74,7 @@ test('登記完整對外路徑：公開網址 → Tunnel → Nginx → 服務 �
   const path = page.getByTestId('exposure-path')
   await expect(path.locator('li')).toHaveText(['home.example.com', 'home', 'Nginx home.example.com', 'Homepage', 'VM-1', 'Proxmox-1'])
   await path.getByRole('link', { name: 'Proxmox-1' }).click()
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '服務' }).click()
   await expect(page.getByTestId('section-services')).toContainText('Homepage')
   await expect(page.getByTestId('section-services')).toContainText('home.example.com')
 })

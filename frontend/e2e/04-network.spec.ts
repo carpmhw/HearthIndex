@@ -10,6 +10,8 @@ test('為新手機登記私人 MAC 並取得建議 IP', async ({ page }) => {
   await page.getByRole('button', { name: '新增設備' }).click()
   await expect(page.getByRole('heading', { name: '測試手機' })).toBeVisible()
 
+  // 桌面的網卡在「網路介面」分頁
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '網路介面' }).click()
   await page.getByRole('button', { name: '新增網卡' }).click()
   await page.fill('input[name=label]', 'Wi-Fi')
   await page.fill('input[name=mac]', 'daa119000099')
@@ -33,6 +35,7 @@ test('重複 MAC 即時提示佔用的設備', async ({ page }) => {
   await page.fill('input[name=name]', '另一台平板')
   await pick(page, page.getByTestId('type-select'), '行動裝置')
   await page.getByRole('button', { name: '新增設備' }).click()
+  await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '網路介面' }).click()
   await page.getByRole('button', { name: '新增網卡' }).click()
   await page.fill('input[name=mac]', 'DA-A1-19-00-00-99')
   await expect(page.getByText('已被「測試手機」使用')).toBeVisible()

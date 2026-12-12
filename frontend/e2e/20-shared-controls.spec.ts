@@ -142,6 +142,7 @@ test.describe('提示可讀性', () => {
       total += await expectPlaceholdersReadable(await settledDialog(page))
       await page.keyboard.press('Escape')
       await page.goto(`/devices/${await deviceId(page, 'NAS-2')}`)
+      await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '網路介面' }).click()
       await page.getByRole('button', { name: '新增 IP' }).first().click()
       total += await expectPlaceholdersReadable(await settledDialog(page))
       await page.keyboard.press('Escape')
@@ -246,6 +247,8 @@ test.describe('手機觸控區', () => {
   test('768px 回到精簡按鈕', async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 800 })
     const nic = await nicRow(page)
+    // 768px 起是桌面版，網卡在「網路介面」分頁
+    await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '網路介面' }).click()
     const box = (await nic.locator('.nic-head').getByRole('button', { name: '編輯' }).boundingBox())!
     expect(box.height).toBeLessThan(44)
   })
@@ -296,6 +299,7 @@ test.describe('缺值與空狀態', () => {
     await expect(fact('供電來源')).toHaveText('不詳')
     await expect(page.locator('.subtitle')).toContainText('未知')
 
+    await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '附件' }).click()
     const attachments = page.getByTestId('section-attachments')
     await expect(attachments.locator('summary .count')).toHaveText('無')
     await attachments.locator('summary').click()
