@@ -254,6 +254,7 @@ function deleteAssignment(target: Assignment) {
 
     <details class="panel block" :open="openByDefault('services', device.services.length)" data-testid="section-services">
       <summary><h2 class="section-title">服務與對外路徑</h2><span class="count">{{ device.services.length || '無' }}</span></summary>
+      <p v-if="device.services.length === 0" class="muted empty-note">尚無相關紀錄。</p>
       <ul class="plain services">
         <li v-for="s in device.services" :key="s.id" class="service">
           <div>
@@ -282,7 +283,7 @@ function deleteAssignment(target: Assignment) {
         <div><dt>購買來源</dt><dd>{{ device.purchase_source ?? '—' }}</dd></div>
         <div><dt>價格</dt><dd>{{ device.price ?? '—' }}</dd></div>
         <div><dt>保固到期</dt><dd>{{ device.warranty_expires_on ?? '—' }}</dd></div>
-        <div><dt>供電來源</dt><dd data-testid="power-supply"><RouterLink v-if="device.power_source" :to="`/devices/${device.power_source.id}`">{{ device.power_source.name }}</RouterLink><template v-else-if="device.power_supply !== 'unknown'">{{ POWER_SUPPLY_LABELS[device.power_supply] }}</template><template v-else>—</template></dd></div>
+        <div><dt>供電來源</dt><dd data-testid="power-supply"><RouterLink v-if="device.power_source" :to="`/devices/${device.power_source.id}`">{{ device.power_source.name }}</RouterLink><template v-else>{{ POWER_SUPPLY_LABELS[device.power_supply] }}</template></dd></div>
         <div v-for="attr in definedAttributes" :key="attr.label"><dt>{{ attr.label }}</dt><dd>{{ attr.value }}</dd></div>
       </dl>
       <template v-if="otherAttributes.length">
@@ -296,6 +297,7 @@ function deleteAssignment(target: Assignment) {
 
     <details class="panel block" :open="openByDefault('children', device.children.length)" data-testid="section-children">
       <summary><h2 class="section-title">安裝於此的設備</h2><span class="count">{{ device.children.length || '無' }}</span></summary>
+      <p v-if="device.children.length === 0" class="muted empty-note">尚無相關紀錄。</p>
       <div v-for="[typeName, items] in childGroups" :key="typeName" class="child-group">
         <h3 class="sub-title">{{ typeName }}</h3>
         <ul class="plain" data-testid="children">
@@ -309,6 +311,7 @@ function deleteAssignment(target: Assignment) {
 
     <details class="panel block" :open="openByDefault('power', device.powered_devices.length + (device.power_source ? 1 : 0))" data-testid="section-power">
       <summary><h2 class="section-title">供電</h2><span class="count">{{ device.powered_devices.length || device.power_source ? '' : '無' }}</span></summary>
+      <p v-if="!device.power_source && device.powered_devices.length === 0" class="muted empty-note">尚無相關紀錄。</p>
       <p v-if="device.power_source">接在 <RouterLink :to="`/devices/${device.power_source.id}`">{{ device.power_source.name }}</RouterLink></p>
       <template v-if="device.powered_devices.length">
         <h3 class="sub-title">接在這台的設備</h3>
@@ -320,6 +323,7 @@ function deleteAssignment(target: Assignment) {
 
     <details class="panel block" :open="openByDefault('hosted', device.tunnels.length + device.nginx_sites.length)" data-testid="section-hosted">
       <summary><h2 class="section-title">Tunnel 與 Nginx</h2><span class="count">{{ device.tunnels.length + device.nginx_sites.length || '無' }}</span></summary>
+      <p v-if="device.tunnels.length + device.nginx_sites.length === 0" class="muted empty-note">尚無相關紀錄。</p>
       <ul class="plain">
         <li v-for="t in device.tunnels" :key="`t${t.id}`">cloudflared <RouterLink :to="`/tunnels/${t.id}`">{{ t.name }}</RouterLink><span class="muted">{{ t.hostname_count }} 個公開網址</span></li>
         <li v-for="n in device.nginx_sites" :key="`n${n.id}`">Nginx <RouterLink :to="`/nginx-sites/${n.id}`">{{ n.name }}:{{ n.listen_port }}</RouterLink></li>
@@ -328,6 +332,7 @@ function deleteAssignment(target: Assignment) {
 
     <details class="panel block" :open="openByDefault('renewals', device.renewals.length)" data-testid="section-renewals">
       <summary><h2 class="section-title">到期項目</h2><span class="count">{{ device.renewals.length || '無' }}</span></summary>
+      <p v-if="device.renewals.length === 0" class="muted empty-note">尚無相關紀錄。</p>
       <ul class="plain">
         <li v-for="r in device.renewals" :key="r.id">
           <RouterLink to="/renewals">{{ r.name }}</RouterLink>
@@ -338,6 +343,7 @@ function deleteAssignment(target: Assignment) {
 
     <details class="panel block" :open="openByDefault('attachments', device.attachments.length)" data-testid="section-attachments">
       <summary><h2 class="section-title">附件</h2><span class="count">{{ device.attachments.length || '無' }}</span></summary>
+      <p v-if="device.attachments.length === 0" class="muted empty-note">尚無相關紀錄。</p>
       <ul class="attachments" data-testid="attachments">
         <li v-for="a in device.attachments" :key="a.id">
           <a v-if="a.previewable && a.content_type.startsWith('image/')" :href="`/api/attachments/${a.id}`" target="_blank" rel="noopener" class="thumb">
@@ -351,7 +357,7 @@ function deleteAssignment(target: Assignment) {
         </li>
       </ul>
       <div class="upload">
-        <NInput v-model:value="uploadNote" size="small" placeholder="說明（選填），例：購買發票" class="upload-note" />
+        <NInput v-model:value="uploadNote" size="small" data-control-label="附件說明" placeholder="說明（選填），例：購買發票" class="upload-note" />
         <label class="upload-button">
           <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,application/pdf,image/*" :disabled="uploading" data-testid="attachment-input" @change="upload" />
           {{ uploading ? '上傳中…' : '選擇檔案上傳' }}
@@ -441,6 +447,11 @@ function deleteAssignment(target: Assignment) {
   margin-right: 12px;
 }
 
+/* 展開後沒有內容的區段說明；收合摘要仍顯示「無」 */
+.empty-note {
+  margin: 0;
+}
+
 .strong {
   font-weight: 600;
 }
@@ -505,6 +516,14 @@ function deleteAssignment(target: Assignment) {
   color: var(--primary);
   cursor: pointer;
   font-size: var(--text-sm);
+}
+
+@media (max-width: 767px) {
+  .upload-button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 
 .upload-button input {

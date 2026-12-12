@@ -105,9 +105,9 @@ async function submitAssign() {
     </div>
 
     <div class="panel filters">
-      <NSelect v-model:value="networkId" :options="networks.map((n) => ({ label: `${n.name}（${n.cidr}）`, value: n.id }))" class="network" />
-      <NSelect v-model:value="zoneId" :options="zoneOptions" placeholder="全部分區" clearable class="filter" data-testid="zone-filter" />
-      <NSelect v-model:value="status" :options="toOptions(ADDRESS_STATUS_LABELS)" placeholder="全部狀態" clearable class="filter" data-testid="status-filter" />
+      <NSelect v-model:value="networkId" data-control-label="網段" :options="networks.map((n) => ({ label: `${n.name}（${n.cidr}）`, value: n.id }))" class="network" />
+      <NSelect v-model:value="zoneId" :options="zoneOptions" data-control-label="分區" placeholder="全部分區" clearable class="filter" data-testid="zone-filter" />
+      <NSelect v-model:value="status" :options="toOptions(ADDRESS_STATUS_LABELS)" data-control-label="狀態" placeholder="全部狀態" clearable class="filter" data-testid="status-filter" />
       <NRadioGroup v-model:value="view" size="small">
         <NRadioButton value="grid" label="格狀" />
         <NRadioButton value="list" label="清單" />

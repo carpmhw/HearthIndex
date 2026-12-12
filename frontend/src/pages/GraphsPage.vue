@@ -55,7 +55,7 @@ const zoneGroups = computed(() => {
           <NRadioButton v-for="k in KINDS" :key="k.value" :value="k.value" :label="k.label" />
         </NRadioGroup>
       </div>
-      <label v-if="current.value !== 'zones'" class="toggle"><NSwitch v-model:value="includeRetired" size="small" />顯示已淘汰／已轉出</label>
+      <label v-if="current.value !== 'zones'" class="toggle"><NSwitch v-model:value="includeRetired" size="small" aria-label="顯示已淘汰／已轉出" />顯示已淘汰／已轉出</label>
     </div>
     <p class="muted">{{ current.hint }}。由現有資料自動產生，點節點可前往詳細頁。</p>
 

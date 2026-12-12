@@ -283,6 +283,23 @@ test.describe('手機篩選收合', () => {
   })
 })
 
+test('輸入關鍵字後立刻點進詳情，不會被尚未觸發的查詢拉回清單', async ({ page }) => {
+  // 延後詳情頁程式的下載，讓導覽等待期間一定跨過 250ms 的防抖計時
+  await page.route('**/assets/DeviceDetailPage-*.js', async (route) => {
+    await new Promise((r) => setTimeout(r, 600))
+    await route.continue()
+  })
+  await page.goto('/devices')
+  const link = page.getByRole('link', { name: 'UI-感測器-01', exact: true })
+  await expect(link).toBeVisible()
+  await page.getByRole('textbox', { name: '搜尋設備' }).fill('UI-感測器')
+  await link.click()
+  await expect(page).toHaveURL(`/devices/${ids['UI-感測器-01']}`)
+  // 超過 250ms 防抖時間後仍停在詳情頁
+  await page.waitForTimeout(600)
+  await expect(page).toHaveURL(`/devices/${ids['UI-感測器-01']}`)
+})
+
 test.describe('名稱、型號與缺值', () => {
   test('桌面：有型號才顯示次行，名稱連結可進入詳情；空位置、IP、MAC 顯示「—」與未知狀態', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })

@@ -64,13 +64,14 @@ const changes = computed(() => (current.value ? diffLines(previous.value?.conten
   <section class="panel" aria-labelledby="snapshot-title">
     <h2 id="snapshot-title" class="section-title">設定內容</h2>
     <p class="muted small">貼上設定檔內容存檔，每次修改都會保留一個版本。請勿貼上私鑰、Token 或憑證內容。</p>
-    <NInput v-model:value="draft" type="textarea" :autosize="{ minRows: 4, maxRows: 16 }" placeholder="貼上設定內容" class="mono" :input-props="{ name: 'snapshot-content' }" />
+    <NInput v-model:value="draft" type="textarea" :autosize="{ minRows: 4, maxRows: 16 }" data-control-label="設定內容" placeholder="貼上設定內容" class="mono" :input-props="{ name: 'snapshot-content' }" />
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="actions">
       <NButton type="primary" :disabled="!draft.trim()" :loading="saving" @click="save">存檔</NButton>
     </div>
 
-    <template v-if="history.length">
+    <p v-if="!history.length" class="muted small">尚無設定版本。</p>
+    <template v-else>
       <h3 class="sub-title">版本紀錄</h3>
       <div class="versions" role="list">
         <button
@@ -136,6 +137,12 @@ const changes = computed(() => (current.value ? diffLines(previous.value?.conten
 
 .version:hover {
   border-color: var(--primary);
+}
+
+@media (max-width: 767px) {
+  .version {
+    min-height: 44px;
+  }
 }
 
 .version.active {

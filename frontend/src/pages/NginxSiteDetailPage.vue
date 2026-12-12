@@ -64,7 +64,7 @@ function remove() {
     <section class="panel">
       <dl class="facts">
         <div><dt>執行主機</dt><dd><RouterLink :to="`/devices/${site.host.id}`">{{ site.host.name }}</RouterLink></dd></div>
-        <div><dt>upstream 服務</dt><dd><RouterLink v-if="site.upstream" :to="`/services/${site.upstream.id}`">{{ site.upstream.name }}</RouterLink><template v-else>—</template></dd></div>
+        <div><dt>upstream 服務</dt><dd><RouterLink v-if="site.upstream" :to="`/services/${site.upstream.id}`">{{ site.upstream.name }}</RouterLink><template v-else>未設定</template></dd></div>
         <div><dt>SSL 憑證來源</dt><dd>{{ SSL_LABELS[site.ssl_source] }}</dd></div>
         <div><dt>設定檔路徑</dt><dd class="mono">{{ site.config_path ?? '—' }}</dd></div>
       </dl>

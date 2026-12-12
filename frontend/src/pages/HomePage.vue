@@ -47,7 +47,7 @@ async function acknowledge(item: Upcoming) {
     <form class="search panel" role="search" @submit.prevent="search">
       <label for="home-search" class="section-title">找設備</label>
       <div class="search-row">
-        <NInput v-model:value="keyword" placeholder="名稱、型號、序號、MAC 或 IP" clearable :input-props="{ id: 'home-search' }" />
+        <NInput v-model:value="keyword" placeholder="搜尋設備、IP、MAC…" clearable :input-props="{ id: 'home-search' }" />
         <NButton attr-type="submit">搜尋</NButton>
       </div>
     </form>

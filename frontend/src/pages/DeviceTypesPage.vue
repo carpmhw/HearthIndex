@@ -221,8 +221,8 @@ function deleteType(t: DeviceType) {
         <div v-for="(f, i) in typeForm.fields" :key="i" class="field-row" data-testid="field-row">
           <NInput v-model:value="f.label" placeholder="顯示名稱" :input-props="{ 'aria-label': '顯示名稱' }" />
           <NInput v-model:value="f.key" placeholder="識別鍵，例：battery_date" :disabled="f.existing" :input-props="{ 'aria-label': '識別鍵' }" />
-          <NSelect v-model:value="f.type" :options="toOptions(FIELD_TYPE_LABELS)" :disabled="f.existing" aria-label="資料型別" />
-          <NDynamicTags v-if="f.type === 'select'" v-model:value="f.options" class="options" />
+          <NSelect v-model:value="f.type" :options="toOptions(FIELD_TYPE_LABELS)" :disabled="f.existing" data-control-label="資料型別" />
+          <NDynamicTags v-if="f.type === 'select'" v-model:value="f.options" class="options" data-control-label="選項" />
           <NCheckbox v-model:checked="f.required">必填</NCheckbox>
           <NButton size="small" quaternary type="error" @click="typeForm.fields.splice(i, 1)">移除</NButton>
         </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton, NDataTable, NInput, NSelect, NSkeleton, NSwitch, NTag, type DataTableColumns } from 'naive-ui'
-import { computed, h, onMounted, reactive, ref, watch, type Directive } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed, h, onMounted, reactive, ref, watch } from 'vue'
+import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../api/client'
 import DeviceIcon from '../components/DeviceIcon.vue'
 import AddressTape from '../components/AddressTape.vue'
@@ -60,6 +60,9 @@ watch(
     }, 250)
   },
 )
+// 開始離開清單時就取消尚未觸發的關鍵字查詢。不能等到卸載：導覽要先下載詳情頁程式，
+// 等待期間計時器到期呼叫 router.replace，會取消進行中的導覽、把人留在清單
+onBeforeRouteLeave(() => window.clearTimeout(timer))
 watch(() => [filters.category_id, filters.type_id, filters.status, filters.location, filters.include_inactive], load, { deep: true })
 
 // 清除篩選：恢復預設並刪除保存的條件；之後的查詢會再以預設條件保存。
@@ -80,13 +83,6 @@ const activeCount = computed(
     [filters.category_id !== null, filters.type_id !== null, filters.status.length > 0, filters.location !== null].filter(Boolean).length +
     (filters.include_inactive && filters.status.length === 0 ? 1 : 0),
 )
-
-// Naive 的 NSelect 不會把 aria 屬性交給實際可聚焦的節點；掛載後補上可存取名稱，讓報讀與鍵盤操作能分辨四個選單
-const vControlLabel: Directive<HTMLElement, string> = {
-  mounted(el, binding) {
-    el.querySelector('[tabindex="0"]')?.setAttribute('aria-label', binding.value)
-  },
-}
 
 const typeFilterOptions = computed(() =>
   filters.category_id === null
@@ -177,17 +173,17 @@ const columns = computed<DataTableColumns<Device>>(() => [
       <div v-show="!isMobile || expanded" id="device-filter-panel" class="filter-panel">
         <NSelect
           v-model:value="filters.category_id"
-          v-control-label="'類別'"
+          data-control-label="類別"
           :options="catalog.categoryOptions.value"
           placeholder="類別"
           clearable
           class="filter"
           @update:value="filters.type_id = null"
         />
-        <NSelect v-model:value="filters.type_id" v-control-label="'類型'" :options="typeFilterOptions" placeholder="類型" clearable class="filter" />
+        <NSelect v-model:value="filters.type_id" data-control-label="類型" :options="typeFilterOptions" placeholder="類型" clearable class="filter" />
         <NSelect
           v-model:value="filters.status"
-          v-control-label="'狀態'"
+          data-control-label="狀態"
           :options="toOptions(STATUS_LABELS)"
           placeholder="狀態"
           multiple
@@ -196,7 +192,7 @@ const columns = computed<DataTableColumns<Device>>(() => [
         />
         <NSelect
           v-model:value="filters.location"
-          v-control-label="'位置'"
+          data-control-label="位置"
           :options="locations.map((l) => ({ label: l, value: l }))"
           placeholder="位置"
           clearable
@@ -315,12 +311,6 @@ const columns = computed<DataTableColumns<Device>>(() => [
   align-items: center;
   gap: 8px;
   font-size: var(--text-sm);
-}
-
-/* Naive 預設提示色（淺色約 1.8:1）太淡，只在本工具列改用輔助文字色，深淺色都達 4.5:1 */
-.filters :deep(.n-input__placeholder),
-.filters :deep(.n-base-selection-placeholder) {
-  color: var(--ink-soft);
 }
 
 :deep(.tapes),

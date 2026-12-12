@@ -238,6 +238,16 @@ h3 {
   white-space: normal;
 }
 
+/* 手機觸控區：767px 以下的獨立操作按鈕（新增、編輯、刪除、確認、取消、儲存、清除…）至少 44×44。
+   直接放大按鈕本身而不用透明偽元素，相鄰按鈕的點擊範圍就不會重疊；文字型按鈕、輸入框內部的按鈕（數值欄加減鈕）與內文連結不在此列。
+   768px 以上維持原本的精簡尺寸。Naive 樣式在執行期才注入，因此加 :root 提高權重 */
+@media (max-width: 767px) {
+  :root .n-button:not(.n-button--text-type, .n-input .n-button) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 /* 對話框寬度：Naive 的 NModal 會被移到 body 底下，元件的 scoped 樣式套不到，因此放在全域樣式。
    小：簡短表單；中：一般表單；大：類型欄位編輯器。窄螢幕左右各留 12px。 */
 .dialog-sm {
