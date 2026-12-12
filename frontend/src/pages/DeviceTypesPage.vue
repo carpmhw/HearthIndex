@@ -171,7 +171,7 @@ function deleteType(t: DeviceType) {
       <p v-if="c.types.length === 0" class="muted">尚無類型。</p>
       <ul class="types">
         <li v-for="t in c.types" :key="t.id">
-          <button class="type-link" @click="openType(c.id, t)"><DeviceIcon :icon="t.icon" />{{ t.name }}</button>
+          <button class="type-link name-edit" @click="openType(c.id, t)"><DeviceIcon :icon="t.icon" />{{ t.name }}</button>
           <span class="muted">
             {{ t.field_definitions.length ? t.field_definitions.map((f) => f.label).join('、') : '無專屬欄位' }}
             <template v-if="!t.is_physical">；非實體設備</template>

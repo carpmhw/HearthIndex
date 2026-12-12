@@ -173,7 +173,7 @@ async function saveSettings() {
     <ul v-else class="panel list" data-testid="renewal-list">
       <li v-for="item in items" :key="item.id">
         <div class="main">
-          <button class="name" @click="open(item)">{{ item.name }}</button>
+          <button class="name name-edit" @click="open(item)">{{ item.name }}</button>
           <NTag size="small" :bordered="false">{{ item.kind_label }}</NTag>
           <NTag v-if="item.auto_renew" size="small" type="info" :bordered="false">自動續約</NTag>
           <RouterLink v-if="item.device" :to="`/devices/${item.device.id}`" class="muted">{{ item.device.name }}</RouterLink>

@@ -25,6 +25,8 @@ const keyword = ref('')
 // 精確定位的位址與定位失敗時的提示
 const located = ref<string | null>(null)
 const locateHint = ref('')
+// 因分區或狀態篩選而定位失敗的位址；只有這種失敗會在篩選改變後重新判斷，格式與網段錯誤不受篩選影響
+const hiddenTarget = ref<string | null>(null)
 // 分區統計預設桌面展開、手機收合
 const showZoneStats = ref(!isMobile.value)
 
@@ -57,12 +59,14 @@ watch(networkId, () => {
   keyword.value = ''
   located.value = null
   locateHint.value = ''
+  hiddenTarget.value = null
   load()
 })
 // 改了搜尋字就取消上一次的定位標示與提示
 watch(keyword, () => {
   located.value = null
   locateHint.value = ''
+  hiddenTarget.value = null
 })
 watch(zoneId, load)
 
@@ -88,6 +92,15 @@ watch(visible, (list) => {
   if (located.value && !list.some((a) => a.ip === located.value)) located.value = null
 })
 
+// 調整分區或狀態後，被篩選隱藏的目標若已可見就撤下提示，避免提示與結果矛盾；
+// 刻意不自動重新定位或移動焦點，使用者再按定位才聚焦。仍被排除時保留提示
+watch([zoneId, status], () => {
+  const address = overview.value?.addresses.find((a) => a.ip === hiddenTarget.value)
+  if (!address || !passesFilters(address)) return
+  locateHint.value = ''
+  hiddenTarget.value = null
+})
+
 // 全網段四類位址數量，由完整位址清單計算（不受分區、狀態、搜尋影響），合計等於主機數
 const counts = computed(() => {
   const result: Record<string, number> = { assigned: 0, anomaly: 0, unregistered: 0, free: 0 }
@@ -101,6 +114,7 @@ const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
 // 找到就捲動到該位址、聚焦並標示；不開啟配置、不跳頁、不改篩選
 async function locate() {
   located.value = null
+  hiddenTarget.value = null
   const q = keyword.value.trim()
   const parts = IPV4.exec(q)
   if (!parts || parts.slice(1).some((n) => Number(n) > 255)) {
@@ -114,6 +128,7 @@ async function locate() {
   }
   if (!passesFilters(address)) {
     locateHint.value = `${q} 被目前的分區或狀態篩選隱藏，請調整篩選後再定位`
+    hiddenTarget.value = q
     return
   }
   locateHint.value = ''

@@ -248,6 +248,18 @@ h3 {
   }
 }
 
+/* 以名稱開啟編輯的原生按鈕（網段分區、到期項目、設備類型）：手機上同樣放大按鈕本身到 44×44，
+   短名稱也有足夠點擊區；長名稱在按鈕內換行而不撐破版面。只套用在標了 name-edit 的按鈕，不全域放大原生按鈕 */
+@media (max-width: 767px) {
+  :root .name-edit {
+    min-width: 44px;
+    min-height: 44px;
+    max-width: 100%;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* 手機上有黏底儲存列的表單：瀏覽器把聚焦欄位捲進畫面時，底部預留儲存列的高度，避免焦點被蓋住 */
 @media (max-width: 767px) {
   html:has(.device-form) {

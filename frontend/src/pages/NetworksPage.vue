@@ -135,7 +135,7 @@ function deleteZone(z: Zone) {
       <ul class="zones">
         <li v-for="z in n.zones" :key="z.id">
           <div class="zone-main">
-            <button class="zone-name" @click="openZone(n.id, z)">{{ z.name }}</button>
+            <button class="zone-name name-edit" @click="openZone(n.id, z)">{{ z.name }}</button>
             <span class="range">{{ z.range_label }}</span>
             <span class="muted types">{{ z.device_type_names.join('、') || '未對應類型' }}</span>
           </div>
