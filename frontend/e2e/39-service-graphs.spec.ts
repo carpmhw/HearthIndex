@@ -100,6 +100,36 @@ test('存取圖沿代理轉發延伸，開啟服務依賴才顯示資料庫', as
   await expect(page.getByTestId('access-summary')).toContainText('未設定存取網址')
 })
 
+// 名稱實際字級（原字級 × 畫布縮放）與畫布內完整可見的節點數，與 26 號的可讀視野檢查相同
+async function readableState(page: Page): Promise<{ size: number; visible: number }> {
+  const graph = (await page.getByTestId('graph').boundingBox())!
+  const zoom = await page.locator('.vue-flow__transformationpane').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a)
+  const nodes = page.getByTestId('graph-node')
+  const fontSize = await nodes.first().locator('.label').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+  let visible = 0
+  for (const n of await nodes.all()) {
+    const box = await n.boundingBox()
+    if (box && box.x >= graph.x - 1 && box.x + box.width <= graph.x + graph.width + 1 && box.y >= graph.y - 1 && box.y + box.height <= graph.y + graph.height + 1) visible++
+  }
+  return { size: fontSize * zoom, visible }
+}
+
+test('服務依賴圖的可讀視野：各寬度初次顯示與重設後名稱可讀且至少一個節點完整可見', async ({ page }) => {
+  const readable = () => expect.poll(async () => {
+    const s = await readableState(page)
+    return s.size >= 12 && s.visible > 0
+  }).toBe(true)
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/graphs/dependencies')
+    await expect(page.getByTestId('graph-node').first()).toBeVisible()
+    await readable()
+    await page.getByRole('button', { name: '適應全部' }).click()
+    await page.getByRole('button', { name: '重設縮放' }).click()
+    await readable()
+  }
+})
+
 test.describe('行動版清單', () => {
   test.beforeEach(({ page }) => page.setViewportSize({ width: 360, height: 760 }))
 
