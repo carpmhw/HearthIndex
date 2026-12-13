@@ -265,7 +265,7 @@ async function save(thenNext = false) {
       <NForm label-placement="top">
         <!-- 分組順序與新增、編輯相同；手機預設收合購買與保固、類型屬性與其他資訊 -->
         <FormGroup id="fg-basic" title="基本資料">
-          <div class="grid">
+          <div class="grid basic-fields">
             <NFormItem label="名稱" required :feedback="feedback('name')" :validation-status="status('name')">
               <NInput v-model:value="form.name" placeholder="例：客廳電視" :input-props="{ name: 'name' }" />
             </NFormItem>
@@ -301,6 +301,7 @@ async function save(thenNext = false) {
             <NFormItem label="序號狀態" :feedback="feedback('serial_number_reason')" :validation-status="status('serial_number_reason')">
               <div class="picker">
                 <NRadioGroup
+                  class="serial-status"
                   :value="form.serial_number_reason ?? ''"
                   :disabled="!!form.serial_number.trim()"
                   @update:value="(v: '' | 'unavailable' | 'none') => (form.serial_number_reason = v || null)"
@@ -452,6 +453,15 @@ async function save(thenNext = false) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   column-gap: 24px;
+}
+
+.basic-fields {
+  align-items: start;
+}
+
+/* 最窄的 260px 欄位也要容納三個選項，放大文字時仍允許換行。 */
+.serial-status :deep(.n-radio-button) {
+  padding-inline: 8px;
 }
 
 .picker {
