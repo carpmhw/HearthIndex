@@ -715,3 +715,41 @@ def test_downgrade_keeps_first_host_port(tmp_path):
     engine.dispose()
     # 降版只能保留第一個主機埠，其餘映射遺失（UPGRADING.md 說明不可無損降版）
     assert ports == {1: 3300, 2: None, 3: None}
+
+
+def test_upgrade_adds_unspecified_network_mode_and_keeps_ports(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0015")
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "VM-1", "type": "虛擬機", "supply": "unknown", "source": None},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO services (id, name, host_device_id, deploy_method) VALUES "
+                "(1, 'Gluetun', 1, 'docker'), (2, 'Backup', 1, 'system')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO service_ports (id, service_id, host_port, container_port, transport, app_protocol) "
+                "VALUES (5, 1, 8080, 8080, 'tcp', 'http')"
+            )
+        )
+        command.upgrade(config, "head")
+        services = conn.execute(text("SELECT id FROM services ORDER BY id")).scalars().all()
+        networks = conn.execute(text("SELECT * FROM service_networks")).all()
+        ports = conn.execute(
+            text("SELECT id, service_id, host_port, container_port FROM service_ports")
+        ).all()
+        fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+    engine.dispose()
+    # 舊服務的網路模式維持未指定，不推定為 Bridge；映射與服務 id 不變
+    assert services == [1, 2]
+    assert networks == []
+    assert ports == [(5, 1, 8080, 8080)]
+    assert fk_violations == []

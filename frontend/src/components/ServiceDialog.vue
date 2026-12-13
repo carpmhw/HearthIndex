@@ -2,7 +2,7 @@
 import { NButton, NForm, NFormItem, NInput, NInputNumber, NModal, NRadioButton, NRadioGroup, NSelect } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
-import { APP_PROTOCOL_LABELS, DEPLOY_LABELS, TRANSPORT_LABELS, toOptions } from '../utils/format'
+import { APP_PROTOCOL_LABELS, DEPLOY_LABELS, NETWORK_MODE_LABELS, TRANSPORT_LABELS, networkSyntax, toOptions } from '../utils/format'
 
 type Service = Schemas['ServiceOut']
 type PortRow = Omit<Schemas['ServicePortIn'], 'transport' | 'app_protocol'> & {
@@ -22,6 +22,9 @@ const state = ref({
   name: '',
   host_device_id: null as number | null,
   ports: [] as PortRow[],
+  network_mode: null as Service['network_mode'],
+  network_name: '',
+  network_target_id: null as number | null,
   deploy_method: 'docker' as Service['deploy_method'],
   backup_method: '',
   monitor_url: '',
@@ -29,14 +32,21 @@ const state = ref({
   error: null as { field: string | null; message: string } | null,
 })
 
-// 開啟時以目前服務（或空白）重設表單。
-watch(show, (open) => {
+// 共用網路的候選：同主機的其他 Docker 服務；開啟對話框時載入
+const services = ref<Service[]>([])
+
+// 開啟時以目前服務（或空白）重設表單，並載入共用網路的候選服務。
+watch(show, async (open) => {
   if (!open) return
+  unwrap(api.GET('/api/services')).then((list) => (services.value = list))
   const s = props.service
   Object.assign(state.value, {
     name: s?.name ?? '',
     host_device_id: s?.host.id ?? null,
     ports: (s?.ports ?? []).map((p) => ({ ...p, key: `id-${p.id}` })),
+    network_mode: s?.network_mode ?? null,
+    network_name: s?.network_name ?? '',
+    network_target_id: s?.network_target?.id ?? null,
     deploy_method: s?.deploy_method ?? 'docker',
     backup_method: s?.backup_method ?? '',
     monitor_url: s?.monitor_url ?? '',
@@ -53,6 +63,35 @@ function addPort() {
 
 // 系統服務沒有容器埠：切換後仍有容器埠時提示，儲存時清除（後端也會拒絕系統服務的容器埠）
 const dropsContainerPorts = computed(() => state.value.deploy_method === 'system' && state.value.ports.some((p) => p.container_port !== null))
+const deployWarning = computed(() =>
+  [dropsContainerPorts.value ? '容器 Port' : null, dropsNetwork.value ? '網路模式' : null].filter(Boolean).join('與'),
+)
+
+const isDocker = computed(() => state.value.deploy_method === 'docker')
+const sharesNetwork = computed(() => state.value.network_mode === 'service' || state.value.network_mode === 'container')
+// 系統服務沒有網路模式：切換後仍有設定時提示，儲存時清除
+const dropsNetwork = computed(() => !isDocker.value && state.value.network_mode !== null)
+
+// 候選顯示服務與主機，同名容器才不會選錯；只列同主機、非自己的 Docker 服務
+const targetOptions = computed(() =>
+  services.value
+    .filter((s) => s.deploy_method === 'docker' && s.host.id === state.value.host_device_id && s.id !== props.service?.id)
+    .map((s) => ({ label: `${s.name}（${s.host.name}）`, value: s.id })),
+)
+
+// 以 Compose 寫法預覽目前選擇，區分 service: 與 container:
+const syntax = computed(() =>
+  networkSyntax(state.value.network_mode, state.value.network_name.trim() || '…', services.value.find((s) => s.id === state.value.network_target_id)?.name ?? '…'),
+)
+
+// 換模式時清掉不適用的名稱與共用對象，避免送出矛盾的設定
+watch(
+  () => state.value.network_mode,
+  (mode) => {
+    if (mode !== 'custom') state.value.network_name = ''
+    if (mode !== 'service' && mode !== 'container') state.value.network_target_id = null
+  },
+)
 
 const hostOptions = computed(() => props.devices.map((d) => ({ label: `${d.name}（${d.type_name}）`, value: d.id })))
 
@@ -71,6 +110,9 @@ async function save() {
       container_port: state.value.deploy_method === 'system' ? null : p.container_port,
     })),
     deploy_method: state.value.deploy_method,
+    network_mode: isDocker.value ? state.value.network_mode : null,
+    network_name: isDocker.value ? state.value.network_name : null,
+    network_target_id: isDocker.value ? state.value.network_target_id : null,
     backup_method: state.value.backup_method,
     monitor_url: state.value.monitor_url.trim() || null,
     notes: state.value.notes,
@@ -100,11 +142,24 @@ async function save() {
         <NFormItem label="執行主機">
           <NSelect v-model:value="state.host_device_id" :options="hostOptions" filterable data-testid="service-host" />
         </NFormItem>
-        <NFormItem label="部署方式" :feedback="dropsContainerPorts ? '系統服務沒有容器 Port，儲存時會清除已填的容器 Port' : undefined" :validation-status="dropsContainerPorts ? 'warning' : undefined">
+        <NFormItem label="部署方式" :feedback="deployWarning ? `系統服務沒有${deployWarning}，儲存時會清除` : undefined" :validation-status="deployWarning ? 'warning' : undefined">
           <NRadioGroup v-model:value="state.deploy_method">
             <NRadioButton v-for="o in toOptions(DEPLOY_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
           </NRadioGroup>
         </NFormItem>
+
+        <div v-if="isDocker" class="network" data-testid="network-editor">
+          <NFormItem label="網路模式" :feedback="feedback('network_mode')" :validation-status="feedback('network_mode') ? 'error' : undefined">
+            <NSelect v-model:value="state.network_mode" :options="toOptions(NETWORK_MODE_LABELS)" placeholder="未指定" clearable data-testid="network-mode" />
+          </NFormItem>
+          <NFormItem v-if="state.network_mode === 'custom'" label="網路名稱" :feedback="feedback('network_name')" :validation-status="feedback('network_name') ? 'error' : undefined">
+            <NInput v-model:value="state.network_name" placeholder="例：proxy" :input-props="{ name: 'network-name' }" />
+          </NFormItem>
+          <NFormItem v-if="sharesNetwork" label="共用網路的服務（同主機）" :feedback="feedback('network_target_id')" :validation-status="feedback('network_target_id') ? 'error' : undefined">
+            <NSelect v-model:value="state.network_target_id" :options="targetOptions" filterable data-testid="network-target" />
+          </NFormItem>
+          <p v-if="syntax" class="muted hint"><code data-testid="network-syntax">{{ syntax }}</code><template v-if="sharesNetwork">：主機 Port 由共用的服務發布，映射仍登記在本服務。</template></p>
+        </div>
 
         <fieldset class="ports" data-testid="port-editor">
           <legend>連接埠</legend>
@@ -161,6 +216,17 @@ async function save() {
 .ports legend {
   padding: 0 4px;
   font-weight: 600;
+}
+
+.network {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  column-gap: 12px;
+}
+
+.network .hint {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
 }
 
 .port-row {

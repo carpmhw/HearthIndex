@@ -7,7 +7,7 @@ import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AccessRouteDialog from '../components/AccessRouteDialog.vue'
 import ServiceDialog from '../components/ServiceDialog.vue'
 import { serviceListSession } from '../serviceListSession'
-import { ACCESS_SCOPE_LABELS, APP_PROTOCOL_LABELS, DEPLOY_LABELS, DNS_LABELS, PROXY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS, portLabel, portText } from '../utils/format'
+import { ACCESS_SCOPE_LABELS, APP_PROTOCOL_LABELS, DEPLOY_LABELS, NETWORK_MODE_LABELS, networkSyntax, DNS_LABELS, PROXY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS, portLabel, portText } from '../utils/format'
 
 const props = defineProps<{ id: number }>()
 const router = useRouter()
@@ -174,6 +174,19 @@ function remove() {
       <section class="panel">
         <dl class="facts">
           <div><dt>執行主機</dt><dd><RouterLink :to="`/devices/${service.host.id}`">{{ service.host.name }}</RouterLink></dd></div>
+          <div v-if="service.deploy_method === 'docker'" data-testid="service-network">
+            <dt>網路模式</dt>
+            <dd>
+              <template v-if="service.network_mode">
+                {{ NETWORK_MODE_LABELS[service.network_mode] }}
+                <code class="syntax">{{ networkSyntax(service.network_mode, service.network_name, service.network_target?.name ?? null) }}</code>
+                <template v-if="service.network_target">
+                  ・<RouterLink :to="`/services/${service.network_target.id}`">{{ service.network_target.name }}</RouterLink>（{{ service.network_target.host.name }}）
+                </template>
+              </template>
+              <template v-else>未指定</template>
+            </dd>
+          </div>
           <div><dt>備份方式</dt><dd>{{ service.backup_method ?? '—' }}</dd></div>
           <div>
             <dt>監控網址</dt>
@@ -194,6 +207,26 @@ function remove() {
             <span v-if="p.notes" class="muted small">{{ p.notes }}</span>
           </li>
         </ul>
+        <p v-if="service.publisher" class="muted small" data-testid="service-publisher">
+          共用網路：主機 Port 由 <RouterLink :to="`/services/${service.publisher.id}`">{{ service.publisher.name }}</RouterLink> 發布，映射登記在本服務。
+        </p>
+        <template v-if="service.network_users.length">
+          <h3 class="sub-title">共用本服務網路的服務</h3>
+          <p class="small" data-testid="network-users">
+            <template v-for="(u, i) in service.network_users" :key="u.id"><template v-if="i">、</template><RouterLink :to="`/services/${u.id}`">{{ u.name }}</RouterLink></template>
+          </p>
+          <p class="muted small">共用的是網路命名空間，不代表流量經 VPN 或代理轉送。</p>
+        </template>
+        <template v-if="service.published_ports.length">
+          <h3 class="sub-title">經本服務發布的映射</h3>
+          <ul class="plain ports" data-testid="published-ports">
+            <li v-for="p in service.published_ports" :key="p.port.id">
+              <RouterLink :to="`/services/${p.service.id}`">{{ p.service.name }}</RouterLink>
+              <span>{{ portLabel(p.port) }}</span>
+              <NTag size="small" :bordered="false">{{ APP_PROTOCOL_LABELS[p.port.app_protocol] }}</NTag>
+            </li>
+          </ul>
+        </template>
         <p v-if="service.ports.length && !service.ports.some((p) => p.host_port !== null && (p.app_protocol === 'http' || p.app_protocol === 'https'))" class="muted small">
           沒有應用協定為 HTTP／HTTPS 的主機 Port，因此不提供內網網址建議；可編輯連接埠補上協定，或直接新增存取網址。
         </p>
@@ -407,6 +440,16 @@ function remove() {
   font-family: var(--font-mono);
   font-size: var(--text-aux);
   word-break: break-all;
+}
+
+.syntax {
+  font-size: var(--text-aux);
+  overflow-wrap: anywhere;
+}
+
+.sub-title {
+  font-size: var(--text-body);
+  margin: 12px 0 4px;
 }
 
 .plain {

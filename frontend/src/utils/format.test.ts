@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatPurchaseDate, isoDateToTimestamp, portLabel, portText, timestampToIsoDate } from './format'
+import { formatPurchaseDate, isoDateToTimestamp, networkSyntax, portLabel, portText, timestampToIsoDate } from './format'
 
 describe('formatPurchaseDate', () => {
   it('只知道年份時只顯示年', () => {
@@ -58,5 +58,21 @@ describe('連接埠文字', () => {
   it('有用途時加在前面', () => {
     expect(portLabel({ ...base, purpose: '管理', host_port: 8080, transport: 'tcp' })).toBe('管理 8080/TCP')
     expect(portLabel({ ...base, host_port: 8080 })).toBe('8080')
+  })
+})
+
+describe('網路模式寫法', () => {
+  it('未指定不推定為 Bridge', () => {
+    expect(networkSyntax(null, null, null)).toBeNull()
+  })
+
+  it('共用模式區分 service: 與 container:', () => {
+    expect(networkSyntax('service', null, 'gluetun')).toBe('network_mode: service:gluetun')
+    expect(networkSyntax('container', null, 'gluetun')).toBe('network_mode: container:gluetun')
+  })
+
+  it('自訂網路顯示名稱，其他模式照原名', () => {
+    expect(networkSyntax('custom', 'proxy', null)).toBe('networks: [proxy]')
+    expect(networkSyntax('host', null, null)).toBe('network_mode: host')
   })
 })

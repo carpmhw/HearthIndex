@@ -212,3 +212,20 @@ export function portText(port: PortLike): string {
 export function portLabel(port: PortLike): string {
   return port.purpose ? `${port.purpose} ${portText(port)}` : portText(port)
 }
+
+export const NETWORK_MODE_LABELS: Record<string, string> = {
+  bridge: 'Bridge',
+  host: 'Host',
+  custom: '自訂網路',
+  service: '共用服務網路（service:）',
+  container: '共用容器網路（container:）',
+  none: 'None（無網路）',
+}
+
+// 以 Compose 的寫法呈現網路設定，讓 service: 與 container: 的差別一眼可見；未指定時回傳 null
+export function networkSyntax(mode: string | null, name: string | null, target: string | null): string | null {
+  if (mode === null) return null
+  if (mode === 'custom') return `networks: [${name}]`
+  if (mode === 'service' || mode === 'container') return `network_mode: ${mode}:${target}`
+  return `network_mode: ${mode}`
+}

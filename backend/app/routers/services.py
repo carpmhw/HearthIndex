@@ -17,6 +17,7 @@ from app.models import (
     NginxLocation,
     NginxSite,
     Service,
+    ServiceNetwork,
     ServicePort,
 )
 from app.schemas import (
@@ -28,6 +29,9 @@ from app.schemas import (
     Transport,
     port_out,
 )
+
+NetworkMode = Literal["bridge", "host", "custom", "service", "container", "none"]
+from app.services import networking
 from app.services.access import (
     Target,
     UrlKey,
@@ -70,6 +74,10 @@ class ServiceIn(BaseModel):
     host_device_id: int
     ports: list[ServicePortIn] = []
     deploy_method: DeployMethod = "docker"
+    # Docker 網路模式；None＝未指定。custom 需填 network_name，service／container 需選同主機的 Docker 服務
+    network_mode: NetworkMode | None = None
+    network_name: OptionalText = None
+    network_target_id: int | None = None
     backup_method: OptionalText = None
     monitor_url: UrlText | None = None
     notes: OptionalLongText = None
@@ -117,12 +125,31 @@ class ServiceAccess(BaseModel):
     entries: list[AccessEntry]
 
 
+class NetworkTarget(Ref):
+    # 共用對象所在主機；同名容器容易選錯，一併顯示
+    host: Ref
+
+
+# 經此服務發布的其他服務映射（共用此服務的網路時，主機埠由這一端發布）
+class PublishedPort(BaseModel):
+    service: Ref
+    port: ServicePortOut
+
+
 class ServiceOut(BaseModel):
     id: int
     name: str
     host: Ref
     ports: list[ServicePortOut]
     deploy_method: DeployMethod
+    network_mode: NetworkMode | None
+    network_name: str | None
+    network_target: NetworkTarget | None
+    # 共用網路時實際發布主機埠的最終服務；自己發布時為 None
+    publisher: Ref | None
+    # 直接共用此服務網路的服務
+    network_users: list[Ref]
+    published_ports: list[PublishedPort]
     backup_method: str | None
     monitor_url: str | None
     notes: str | None
@@ -149,7 +176,31 @@ def _target_port(route: AccessRoute, target: Target) -> ServicePortOut | None:
 
 # 組出服務輸出：存取摘要由已確認路徑推導、反向代理由 Nginx Location 反查，都不在服務上另存。
 # 反向代理只列明確綁定此服務的規則；只填位址的規則不猜測對應服務。access_map 由呼叫端一次算好傳入。
-def service_out(db: Session, service: Service, access_map: AccessMap) -> ServiceOut:
+# nodes 是網路設定快照（networking.load_nodes），清單類呼叫端一次載入後傳入，避免逐筆重載。
+def service_out(
+    db: Session, service: Service, access_map: AccessMap, nodes: dict | None = None
+) -> ServiceOut:
+    nodes = nodes if nodes is not None else networking.load_nodes(db)
+    publisher_id = networking.publisher_of(nodes, service.id)
+    users = sorted(
+        (
+            n
+            for n in nodes.values()
+            if n.target_id == service.id and n.mode in networking.SHARED_MODES
+        ),
+        key=lambda n: n.name,
+    )
+    published_ids = [
+        k for k in nodes if k != service.id and networking.publisher_of(nodes, k) == service.id
+    ]
+    published = db.scalars(
+        select(ServicePort)
+        .join(Service)
+        .where(ServicePort.service_id.in_(published_ids), ServicePort.host_port.is_not(None))
+        .order_by(Service.name, ServicePort.id)
+    ).all()
+    network = service.network
+    target = network.target if network else None
     locations = db.scalars(
         select(NginxLocation)
         .join(NginxSite)
@@ -166,6 +217,21 @@ def service_out(db: Session, service: Service, access_map: AccessMap) -> Service
         host=Ref(id=service.host.id, name=service.host.name),
         ports=[port_out(p) for p in service.ports],
         deploy_method=service.deploy_method,
+        network_mode=network.mode if network else None,
+        network_name=network.name if network else None,
+        network_target=NetworkTarget(
+            id=target.id, name=target.name, host=Ref(id=target.host.id, name=target.host.name)
+        )
+        if target
+        else None,
+        publisher=Ref(id=publisher_id, name=nodes[publisher_id].name)
+        if publisher_id != service.id
+        else None,
+        network_users=[Ref(id=n.id, name=n.name) for n in users],
+        published_ports=[
+            PublishedPort(service=Ref(id=p.service.id, name=p.service.name), port=port_out(p))
+            for p in published
+        ],
         backup_method=service.backup_method,
         monitor_url=service.monitor_url,
         notes=service.notes,
@@ -271,6 +337,21 @@ def _apply(db: Session, service: Service, body: ServiceIn) -> None:
                 409, "duplicate_port", f"已有相同傳輸協定的{label}", field=f"{field}{column}"
             )
         seen.add(key)
+    networking.validate(
+        db,
+        networking.Node(
+            id=service.id,
+            name=body.name,
+            host_id=body.host_device_id,
+            deploy=body.deploy_method,
+            mode=body.network_mode,
+            target_id=body.network_target_id,
+            ports=[
+                networking.PortDraft(p.host_port, p.container_port, p.transport) for p in body.ports
+            ],
+        ),
+        body.network_name,
+    )
     removed = set(existing) - {item.id for item in body.ports}
     conflicts = port_references(db, removed)
     if conflicts:
@@ -278,8 +359,10 @@ def _apply(db: Session, service: Service, body: ServiceIn) -> None:
         raise AppError(
             409, "port_referenced", f"連接埠仍被指定為目標：{names}", conflicts=conflicts
         )
-    for key, value in body.model_dump(exclude={"ports"}).items():
+    network_fields = {"network_mode", "network_name", "network_target_id"}
+    for key, value in body.model_dump(exclude={"ports", *network_fields}).items():
         setattr(service, key, value)
+    networking.apply_network(service, body.network_mode, body.network_name, body.network_target_id)
     ports = []
     for item in body.ports:
         port = existing.get(item.id) if item.id is not None else None
@@ -307,6 +390,7 @@ def list_services(
     if deploy_method:
         query = query.where(Service.deploy_method == deploy_method)
     access_map = service_access_map(db)
+    nodes = networking.load_nodes(db)
     needle = q.strip().lower()
     result = []
     for service in db.scalars(query):
@@ -316,7 +400,7 @@ def list_services(
         texts = [service.name] + [target.url for _, target in entries]
         if needle and not any(needle in t.lower() for t in texts):
             continue
-        result.append(service_out(db, service, access_map))
+        result.append(service_out(db, service, access_map, nodes))
     return result
 
 
@@ -347,7 +431,7 @@ def update_service(service_id: int, body: ServiceIn, db: DbSession) -> ServiceOu
     return service_out(db, service, service_access_map(db))
 
 
-# 仍被 Nginx Location、存取路徑或待確認紀錄參照時不能刪除，並列出參照者。
+# 仍被 Nginx Location、存取路徑、待確認紀錄參照，或有其他服務共用它的網路時不能刪除，並列出參照者。
 @router.delete("/{service_id}", status_code=204)
 def delete_service(service_id: int, db: DbSession) -> None:
     service = get_or_404(db, Service, service_id, "服務")
@@ -366,6 +450,12 @@ def delete_service(service_id: int, db: DbSession) -> None:
     conflicts += [
         {"kind": "待確認紀錄", "id": review.id, "name": review_label(review)}
         for review in db.scalars(select(AccessReview).where(AccessReview.service_id == service_id))
+    ]
+    conflicts += [
+        {"kind": "共用網路", "id": n.service.id, "name": n.service.name}
+        for n in db.scalars(
+            select(ServiceNetwork).where(ServiceNetwork.target_service_id == service_id)
+        )
     ]
     if conflicts:
         names = "、".join(c["name"] for c in conflicts)

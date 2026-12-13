@@ -2207,6 +2207,16 @@ export interface components {
              * @enum {string}
              */
             deploy_method: "docker" | "system";
+            /** Network Mode */
+            network_mode: ("bridge" | "host" | "custom" | "service" | "container" | "none") | null;
+            /** Network Name */
+            network_name: string | null;
+            network_target: components["schemas"]["NetworkTarget"] | null;
+            publisher: components["schemas"]["Ref"] | null;
+            /** Network Users */
+            network_users: components["schemas"]["Ref"][];
+            /** Published Ports */
+            published_ports: components["schemas"]["PublishedPort"][];
             /** Backup Method */
             backup_method: string | null;
             /** Monitor Url */
@@ -2558,6 +2568,14 @@ export interface components {
             /** Zones */
             zones: components["schemas"]["ZoneStats"][];
         };
+        /** NetworkTarget */
+        NetworkTarget: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            host: components["schemas"]["Ref"];
+        };
         /** NginxSiteIn */
         NginxSiteIn: {
             /** Host Device Id */
@@ -2689,6 +2707,11 @@ export interface components {
             confidence: string;
             /** Missing */
             missing: string[];
+        };
+        /** PublishedPort */
+        PublishedPort: {
+            service: components["schemas"]["Ref"];
+            port: components["schemas"]["ServicePortOut"];
         };
         /** Ref */
         Ref: {
@@ -3015,6 +3038,12 @@ export interface components {
              * @enum {string}
              */
             deploy_method: "docker" | "system";
+            /** Network Mode */
+            network_mode?: ("bridge" | "host" | "custom" | "service" | "container" | "none") | null;
+            /** Network Name */
+            network_name?: string | null;
+            /** Network Target Id */
+            network_target_id?: number | null;
             /** Backup Method */
             backup_method?: string | null;
             /** Monitor Url */
@@ -3036,6 +3065,16 @@ export interface components {
              * @enum {string}
              */
             deploy_method: "docker" | "system";
+            /** Network Mode */
+            network_mode: ("bridge" | "host" | "custom" | "service" | "container" | "none") | null;
+            /** Network Name */
+            network_name: string | null;
+            network_target: components["schemas"]["NetworkTarget"] | null;
+            publisher: components["schemas"]["Ref"] | null;
+            /** Network Users */
+            network_users: components["schemas"]["Ref"][];
+            /** Published Ports */
+            published_ports: components["schemas"]["PublishedPort"][];
             /** Backup Method */
             backup_method: string | null;
             /** Monitor Url */

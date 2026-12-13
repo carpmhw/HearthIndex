@@ -375,12 +375,38 @@ class Service(Base):
     notes: Mapped[str | None] = mapped_column(Text)
 
     host: Mapped[Device] = relationship()
+    # Docker 網路設定；沒有資料列＝未指定（不推定為 Bridge）
+    network: Mapped["ServiceNetwork | None"] = relationship(
+        foreign_keys="ServiceNetwork.service_id",
+        back_populates="service",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
     ports: Mapped[list["ServicePort"]] = relationship(
         back_populates="service",
         cascade="all, delete-orphan",
         passive_deletes=True,
         order_by="ServicePort.id",
     )
+
+
+# 服務的 Docker 網路模式（只是記錄設定，不讀 Compose）：bridge、host、custom（填 name）、
+# service／container（以 target_service_id 共用同主機另一個 Docker 服務的網路，RESTRICT 防止刪掉被共用者）、none。
+# 獨立成 1 對 1 從屬表而非 services 欄位：SQLite 無法替既有表追加具名外鍵，重建 services 又會被其他表的參照擋下。
+class ServiceNetwork(Base):
+    __tablename__ = "service_networks"
+
+    service_id: Mapped[int] = mapped_column(
+        ForeignKey("services.id", ondelete="CASCADE"), primary_key=True
+    )
+    mode: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str | None] = mapped_column(String(128))
+    target_service_id: Mapped[int | None] = mapped_column(
+        ForeignKey("services.id", ondelete="RESTRICT")
+    )
+
+    service: Mapped[Service] = relationship(foreign_keys=[service_id], back_populates="network")
+    target: Mapped[Service | None] = relationship(foreign_keys=[target_service_id])
 
 
 # 服務的一個連接埠或 Docker 映射：主機埠與容器埠至少一個；傳輸與應用協定預設「未指定」，不依號碼猜測。
