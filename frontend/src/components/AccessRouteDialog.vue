@@ -3,7 +3,7 @@ import { NButton, NForm, NFormItem, NInput, NModal, NRadio, NRadioButton, NRadio
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
-import { DNS_LABELS, PROXY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS, toOptions } from '../utils/format'
+import { DNS_LABELS, PROXY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS, portLabel, toOptions } from '../utils/format'
 
 type Endpoint = Schemas['EndpointOut']
 type Route = Schemas['RouteOut']
@@ -32,6 +32,7 @@ const BLANK: RouteBody = {
   access_protected: false,
   internal_address: null,
   service_id: null,
+  service_port_id: null,
   nginx_site_id: null,
   tunnel_id: null,
   notes: null,
@@ -83,6 +84,7 @@ watch(show, async (open) => {
           access_protected: r.access_protected,
           internal_address: r.internal_address,
           service_id: r.service?.id ?? null,
+          service_port_id: r.service_port?.id ?? null,
           nginx_site_id: r.nginx_site?.id ?? null,
           tunnel_id: r.tunnel?.id ?? null,
           notes: r.notes,
@@ -117,7 +119,10 @@ watch([method, isIp, () => state.value.route.dns_provider], () => {
   const r = state.value.route
   if (!usesSite.value) r.nginx_site_id = null
   if (!usesTunnel.value) r.tunnel_id = null
-  if (!usesService.value) r.service_id = null
+  if (!usesService.value) {
+    r.service_id = null
+    r.service_port_id = null
+  }
   if (!usesAddress.value) r.internal_address = null
   if (!proxyApplies.value) r.cf_proxy = null
   if (isIp.value) {
@@ -142,6 +147,18 @@ watch(
   },
 )
 
+// 改選服務時清除目標埠：舊埠屬於原服務，留著送出會被後端以 422 拒絕。
+// 開啟對話框會整份替換 route，這時的變化是預填而非改選，以 route 物件是否相同區分
+watch(
+  () => [state.value.route, state.value.route.service_id] as const,
+  ([route, id], [oldRoute, oldId]) => {
+    if (route === oldRoute && id !== oldId) route.service_port_id = null
+  },
+)
+
+// 所選服務的連接埠；這是服務本身的目標埠，與網址的 Port（例如外網 443）分開記錄
+const portOptions = computed(() => (services.value.find((s) => s.id === state.value.route.service_id)?.ports ?? []).map((p) => ({ label: portLabel(p), value: p.id })))
+
 const serviceOptions = computed(() => services.value.map((s) => ({ label: `${s.name}（${s.host.name}）`, value: s.id })))
 const siteOptions = computed(() => sites.value.map((s) => ({ label: `${s.server_name}:${s.listen_port}（${s.host.name}）`, value: s.id })))
 const tunnelOptions = computed(() => tunnels.value.map((t) => ({ label: t.name, value: t.id })))
@@ -155,7 +172,7 @@ function feedback(field: string) {
 }
 
 // 表單上沒有對應位置的錯誤（或網址已存在以外的衝突）顯示在下方
-const SHOWN_FIELDS = ['url', 'scope', 'method', 'dns_provider', 'cf_proxy', 'access_protected', 'internal_address', 'service_id', 'nginx_site_id', 'tunnel_id', 'notes']
+const SHOWN_FIELDS = ['url', 'scope', 'method', 'dns_provider', 'cf_proxy', 'access_protected', 'internal_address', 'service_id', 'service_port_id', 'nginx_site_id', 'tunnel_id', 'notes']
 const generalError = computed(() => (state.value.error && !state.value.existing && !SHOWN_FIELDS.includes(errorField.value ?? '') ? state.value.error.message : null))
 
 // 送出；空白文字欄位送 null，讓後端統一判斷是否填寫
@@ -240,6 +257,9 @@ async function save(target?: { id: number }) {
         <p v-if="usesSite" class="muted hint">服務由站台的 Location 規則決定，不在這裡指定。</p>
         <NFormItem v-if="usesService" :label="method === 'tunnel' ? '服務（選填）' : '服務'" :feedback="feedback('service_id')" :validation-status="feedback('service_id') ? 'error' : undefined">
           <NSelect v-model:value="state.route.service_id" :options="serviceOptions" filterable clearable data-testid="route-service" />
+        </NFormItem>
+        <NFormItem v-if="usesService && state.route.service_id !== null" label="服務的目標連接埠（選填）" :feedback="feedback('service_port_id') ?? (portOptions.length ? '與網址的 Port 分開記錄，例如外網 443 經 Tunnel 到服務的 8080' : '此服務尚未登記連接埠')" :validation-status="feedback('service_port_id') ? 'error' : undefined">
+          <NSelect v-model:value="state.route.service_port_id" :options="portOptions" :disabled="!portOptions.length" clearable data-control-label="目標連接埠" data-testid="route-service-port" />
         </NFormItem>
         <NFormItem v-if="!isIp" label="Cloudflare Access 保護" :feedback="feedback('access_protected')" :validation-status="feedback('access_protected') ? 'error' : undefined">
           <NSwitch v-model:value="state.route.access_protected" />

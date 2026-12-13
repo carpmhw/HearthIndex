@@ -38,6 +38,7 @@ test('直接開啟各頁顯示對應頁名，查詢參數不寫入標題', async
     ['/graphs/power', '關聯圖'],
     ['/notifications', '通知'],
     ['/device-types', '設備類型'],
+    ['/dependency-kinds', '關聯類型'],
     ['/import', '匯入 Excel'],
     ['/export', '匯出備份'],
   ]

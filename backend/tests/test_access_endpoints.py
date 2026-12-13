@@ -20,10 +20,20 @@ def world(client):
         client.post(f"/api/interfaces/{n['id']}/ip-assignments", json={"ip": ip})
     mini = make_device(client, "迷你主機-1", "迷你主機")
     front = client.post(
-        "/api/services", json={"name": "前端", "host_device_id": vm["id"], "port": 3000}
+        "/api/services",
+        json={
+            "name": "前端",
+            "host_device_id": vm["id"],
+            "ports": [{"host_port": 3000, "transport": "tcp", "app_protocol": "http"}],
+        },
     ).json()
     back = client.post(
-        "/api/services", json={"name": "後端", "host_device_id": vm["id"], "port": 8000}
+        "/api/services",
+        json={
+            "name": "後端",
+            "host_device_id": vm["id"],
+            "ports": [{"host_port": 8000, "transport": "tcp", "app_protocol": "http"}],
+        },
     ).json()
     site = client.post(
         "/api/nginx-sites",
@@ -529,7 +539,13 @@ def test_export_includes_access_tables(client, world):
 
 def test_internal_suggestions_multi_ip_confirm_and_dedupe(client, world):
     url = f"/api/services/{world['front']['id']}/access-suggestions"
-    assert client.get(url).json() == ["http://192.168.50.31:3000/", "http://192.168.50.32:3000/"]
+    suggestions = client.get(url).json()
+    assert [s["url"] for s in suggestions] == [
+        "http://192.168.50.31:3000/",
+        "http://192.168.50.32:3000/",
+    ]
+    assert [s["ip"] for s in suggestions] == ["192.168.50.31", "192.168.50.32"]
+    assert {s["service_port"]["host_port"] for s in suggestions} == {3000}
     # 略過不寫入任何資料
     assert client.get("/api/access-endpoints").json() == []
     # 選另一個 IP、改 HTTPS 後確認
@@ -552,7 +568,7 @@ def test_internal_suggestions_multi_ip_confirm_and_dedupe(client, world):
         f"/api/services/{world['front']['id']}/internal-access",
         json={"url": "http://192.168.50.31:3000"},
     )
-    assert client.get(url).json() == ["http://192.168.50.32:3000/"]
+    assert [s["url"] for s in client.get(url).json()] == ["http://192.168.50.32:3000/"]
 
 
 def test_internal_access_reuses_existing_external_endpoint(client, world):
@@ -577,9 +593,36 @@ def test_no_suggestions_without_port_or_ip(client, world):
     assert client.get(f"/api/services/{no_port['id']}/access-suggestions").json() == []
     bare = make_device(client, "無 IP", "虛擬機")
     lonely = client.post(
-        "/api/services", json={"name": "孤立", "host_device_id": bare["id"], "port": 80}
+        "/api/services",
+        json={
+            "name": "孤立",
+            "host_device_id": bare["id"],
+            "ports": [{"host_port": 80, "transport": "tcp", "app_protocol": "http"}],
+        },
     ).json()
     assert client.get(f"/api/services/{lonely['id']}/access-suggestions").json() == []
+
+
+def test_internal_suggestions_only_use_web_host_ports(client, world):
+    ports = [
+        {"purpose": "管理", "host_port": 3300, "container_port": 3000, "app_protocol": "http"},
+        {"purpose": "DNS", "host_port": 53, "transport": "udp", "app_protocol": "dns"},
+        {"host_port": 9000},
+        {"container_port": 8080, "app_protocol": "http"},
+        {"host_port": 8443, "transport": "udp", "app_protocol": "https"},
+        {"purpose": "安全管理", "host_port": 8443, "transport": "tcp", "app_protocol": "https"},
+    ]
+    service = client.post(
+        "/api/services",
+        json={"name": "AdGuard Home", "host_device_id": world["vm"]["id"], "ports": ports},
+    ).json()
+    suggestions = client.get(f"/api/services/{service['id']}/access-suggestions").json()
+    assert [(s["url"], s["service_port"]["purpose"]) for s in suggestions] == [
+        ("http://192.168.50.31:3300/", "管理"),
+        ("http://192.168.50.32:3300/", "管理"),
+        ("https://192.168.50.31:8443/", "安全管理"),
+        ("https://192.168.50.32:8443/", "安全管理"),
+    ]
 
 
 # ── 待確認紀錄 ──

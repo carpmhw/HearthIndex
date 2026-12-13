@@ -41,6 +41,7 @@ export const router = createRouter({
         { path: 'graphs/:kind?', component: () => import('./pages/GraphsPage.vue'), props: (r) => ({ kind: (r.params.kind as string) || 'hosts' }), meta: { title: '關聯圖' } },
         { path: 'notifications', component: () => import('./pages/NotificationsPage.vue'), meta: { title: '通知' } },
         { path: 'device-types', component: () => import('./pages/DeviceTypesPage.vue'), meta: { title: '設備類型' } },
+        { path: 'dependency-kinds', component: () => import('./pages/DependencyKindsPage.vue'), meta: { title: '關聯類型' } },
         { path: 'import', component: () => import('./pages/ImportPage.vue'), meta: { title: '匯入 Excel' } },
         { path: 'export', component: () => import('./pages/ExportPage.vue'), meta: { title: '匯出備份' } },
       ],

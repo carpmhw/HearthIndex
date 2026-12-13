@@ -25,7 +25,7 @@ test.beforeAll(async ({ browser }) => {
   }
   const vm = await device('核對 VM', '虛擬機', '00:11:32:00:34:01', '192.168.50.121')
   const nas = await device('核對 NAS', 'NAS', '00:11:32:00:34:02', '192.168.50.122')
-  const service = (await apiPost(page, '/api/services', { name: '核對服務', host_device_id: vm.id, port: 8000 })).id
+  const service = (await apiPost(page, '/api/services', { name: '核對服務', host_device_id: vm.id, ports: [{ host_port: 8000, transport: 'tcp', app_protocol: 'http' }] })).id
   ids.site = (await apiPost(page, '/api/nginx-sites', { host_device_id: nas.id, server_name: 'check.example.com' })).id
   await apiPost(page, `/api/nginx-sites/${ids.site}/locations`, { path: '/check/', upstream: 'http://192.168.50.121:8000/x/', service_id: service })
   const tunnel = (await apiPost(page, '/api/tunnels', { name: '核對 Tunnel', connectors: [{ device_id: nas.id }] })).id

@@ -27,6 +27,7 @@ import {
   formatBytes,
   formatDateTime,
   formatPurchaseDate,
+  portLabel,
   POWER_SUPPLY_LABELS,
 } from '../utils/format'
 import type { DeviceIconKey } from '../utils/deviceIcons'
@@ -404,11 +405,11 @@ function deleteAssignment(target: Assignment) {
             <div>
               <RouterLink :to="`/services/${s.id}`" class="strong">{{ s.name }}</RouterLink>
               <span v-if="s.on_child" class="muted">（於 <RouterLink :to="`/devices/${s.host.id}`">{{ s.host.name }}</RouterLink>）</span>
-              <span v-if="s.port" class="muted">:{{ s.port }}</span>
+              <span v-if="s.ports.length" class="muted" data-testid="service-ports">・{{ s.ports.map(portLabel).join('、') }}</span>
               <NTag size="small" :bordered="false">{{ ACCESS_SCOPE_LABELS[s.access.scope] }}</NTag>
             </div>
             <div v-for="e in s.access.entries" :key="`${e.route_id}-${e.url}`" class="muted small">
-              <a :href="e.url" target="_blank" rel="noopener">{{ e.url }}</a>（{{ ROUTE_SCOPE_LABELS[e.scope] }}・{{ ROUTE_METHOD_LABELS[e.method] }}<template v-if="e.tunnel">・Tunnel <RouterLink :to="`/tunnels/${e.tunnel.id}`">{{ e.tunnel.name }}</RouterLink></template><template v-if="e.nginx_site">・<RouterLink :to="`/nginx-sites/${e.nginx_site.id}`">{{ e.nginx_site.name }}</RouterLink><template v-if="e.location_path"> 規則 {{ e.location_path }}</template></template>）
+              <a :href="e.url" target="_blank" rel="noopener">{{ e.url }}</a>（{{ ROUTE_SCOPE_LABELS[e.scope] }}・{{ ROUTE_METHOD_LABELS[e.method] }}<template v-if="e.tunnel">・Tunnel <RouterLink :to="`/tunnels/${e.tunnel.id}`">{{ e.tunnel.name }}</RouterLink></template><template v-if="e.nginx_site">・<RouterLink :to="`/nginx-sites/${e.nginx_site.id}`">{{ e.nginx_site.name }}</RouterLink><template v-if="e.location_path"> 規則 {{ e.location_path }}</template></template><template v-if="e.service_port">・目標 {{ portLabel(e.service_port) }}</template>）
               <RouterLink :to="`/access/${e.endpoint_id}`">管理</RouterLink>
             </div>
             <div v-for="p in s.reverse_proxies" :key="p.id" class="muted small">反向代理 <RouterLink :to="`/nginx-sites/${p.id}`">{{ p.server_name }}:{{ p.listen_port }}</RouterLink></div>

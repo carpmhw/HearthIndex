@@ -9,7 +9,8 @@ test('新增 Uptime Kuma 並在 VPS 設備頁看到', async ({ page }) => {
   await page.getByRole('button', { name: '新增服務' }).click()
   await page.fill('input[name=service-name]', 'Uptime Kuma')
   await pick(page, page.getByTestId('service-host').locator('.n-base-selection'), 'VPS-1（VPS）')
-  await page.locator('input[name=service-port]').fill('3001')
+  await page.getByRole('button', { name: '新增連接埠' }).click()
+  await page.getByRole('textbox', { name: '第 1 筆主機 Port' }).fill('3001')
   await page.getByRole('button', { name: '儲存服務' }).click()
   await expect(page.getByRole('heading', { name: 'Uptime Kuma' })).toBeVisible()
 
@@ -49,7 +50,7 @@ test('Nginx 站台存兩版設定並看到差異', async ({ page }) => {
 test('登記完整存取路徑：存取網址 → Tunnel → Nginx → Location → 服務 → VM → Proxmox', async ({ page }) => {
   const proxmox = await apiPost(page, '/api/devices', { name: 'Proxmox-1', type_id: await typeId(page, 'Proxmox 主機') })
   const vm = await apiPost(page, '/api/devices', { name: 'VM-1', type_id: await typeId(page, '虛擬機'), installed_in_id: proxmox.id })
-  const homepage = await apiPost(page, '/api/services', { name: 'Homepage', host_device_id: vm.id, port: 3000 })
+  const homepage = await apiPost(page, '/api/services', { name: 'Homepage', host_device_id: vm.id, ports: [{ host_port: 3000, transport: 'tcp', app_protocol: 'http' }] })
   const sites = (await (await page.request.get('/api/nginx-sites')).json()) as { id: number; server_name: string; host: { name: string } }[]
   const site = sites.find((s) => s.host.name === 'NAS-2')!
   // 根路徑 `/` 綁定 Homepage；採用站台建議時只依根路徑帶入服務

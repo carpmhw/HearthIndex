@@ -18,6 +18,7 @@ from app.models import (
     NginxLocation,
     NginxSite,
     Service,
+    ServicePort,
     Tunnel,
 )
 from app.services.nginx_routing import match_location
@@ -128,10 +129,14 @@ def load_routes(db: Session) -> list[AccessRoute]:
             .options(
                 selectinload(AccessRoute.endpoint),
                 selectinload(AccessRoute.service),
+                selectinload(AccessRoute.service_port),
                 selectinload(AccessRoute.tunnel),
                 selectinload(AccessRoute.nginx_site)
                 .selectinload(NginxSite.locations)
                 .selectinload(NginxLocation.service),
+                selectinload(AccessRoute.nginx_site)
+                .selectinload(NginxSite.locations)
+                .selectinload(NginxLocation.service_port),
             )
             .order_by(AccessRoute.id)
         )
@@ -185,21 +190,23 @@ def matches_filters(
 
 # ── 路徑寫入規則 ──
 
-# 各連線方式必填與不適用的關聯欄位；不適用的欄位有值時 422，避免切換方式後殘留矛盾的關聯
+# 各連線方式必填與不適用的關聯欄位；不適用的欄位有值時 422，避免切換方式後殘留矛盾的關聯。
+# 經站台時目標服務與其埠都由 Location 決定，路徑本身不能另外指定。
 _METHOD_FIELDS = {
     "direct": {"required": set(), "forbidden": {"nginx_site_id", "tunnel_id"}},
     "nginx": {
         "required": {"nginx_site_id"},
-        "forbidden": {"service_id", "tunnel_id", "internal_address"},
+        "forbidden": {"service_id", "service_port_id", "tunnel_id", "internal_address"},
     },
     "tunnel": {"required": {"tunnel_id", "internal_address"}, "forbidden": {"nginx_site_id"}},
     "tunnel_nginx": {
         "required": {"tunnel_id", "internal_address", "nginx_site_id"},
-        "forbidden": {"service_id"},
+        "forbidden": {"service_id", "service_port_id"},
     },
 }
 _FIELD_LABELS = {
     "service_id": "服務",
+    "service_port_id": "服務埠",
     "nginx_site_id": "Nginx 站台",
     "tunnel_id": "Tunnel",
     "internal_address": "內部位址",
@@ -226,8 +233,8 @@ def route_values(db: Session, host: str, body: dict) -> dict:
     for field in sorted(rules["forbidden"]):
         if body[field] is not None:
             message = (
-                "經 Nginx 站台時服務由 Location 決定，不能另外指定"
-                if field == "service_id"
+                f"經 Nginx 站台時{_FIELD_LABELS[field]}由 Location 決定，不能另外指定"
+                if field in ("service_id", "service_port_id")
                 else f"{method}不使用{_FIELD_LABELS[field]}"
             )
             raise AppError(422, "route_field_not_applicable", message, field=field)
@@ -246,6 +253,7 @@ def route_values(db: Session, host: str, body: dict) -> dict:
     ]:
         if body[field] is not None and db.get(model, body[field]) is None:
             raise AppError(422, "invalid_reference", f"{label}不存在", field=field)
+    ensure_port_of_service(db, body["service_id"], body["service_port_id"])
     values = dict(body)
     if is_ip(host):
         for field in ("dns_provider", "cf_proxy"):
@@ -280,6 +288,20 @@ def route_values(db: Session, host: str, body: dict) -> dict:
     return values
 
 
+# 指定的目標埠必須屬於同時指定的服務；沒有服務時不能選埠。改選服務時舊的埠選擇不會被沿用，
+# 用戶端仍送出原服務的埠就 422。路徑與 Location 共用，錯誤標在 service_port_id。
+def ensure_port_of_service(db: Session, service_id: int | None, port_id: int | None) -> None:
+    if port_id is None:
+        return
+    if service_id is None:
+        raise AppError(
+            422, "route_field_required", "指定服務埠前需先選擇服務", field="service_port_id"
+        )
+    port = db.get(ServicePort, port_id)
+    if port is None or port.service_id != service_id:
+        raise AppError(422, "invalid_reference", "服務埠不屬於所選服務", field="service_port_id")
+
+
 # 路徑的比對身分：所有有效欄位（含空值），不含備註與 id；同一網址下身分相同即為重複
 def route_identity(values: dict) -> tuple:
     return tuple(values.get(field) for field in ROUTE_FIELDS)
@@ -293,6 +315,7 @@ ROUTE_FIELDS = (
     "access_protected",
     "internal_address",
     "service_id",
+    "service_port_id",
     "nginx_site_id",
     "tunnel_id",
 )

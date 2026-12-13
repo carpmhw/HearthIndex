@@ -39,7 +39,7 @@ HearthIndex 取代原本分散在好幾個分頁的 Excel：設備、網卡與 M
 - 服務、Nginx 站台（多條 Location）、Cloudflare Tunnel（多台 Connector）紀錄，可貼上設定內容並保留每次修改的版本
 - 存取網址集中管理內網與外網入口，同一網址可有多條路徑（Split DNS），服務的對外範圍由路徑推導
 - 從存取網址一路追到實體主機：網址 → Tunnel → Nginx → Location → 服務 → VM → Proxmox
-- 自動產生的關聯圖：主機架構、存取路徑、供電、網段配置、實體接線
+- 自動產生的關聯圖：主機架構、存取路徑、服務依賴、供電、網段配置、實體接線；存取路徑可沿代理轉發追到下游服務，線型區分轉發、入站發布、監控採集、一般依賴、共用網路與出站閘道；可在瀏覽器內匯出 PNG／SVG，分享前可遮蔽 IP、網域與 MAC（見 [guide/graphs.md](guide/graphs.md)）
 
 **資料進出**
 - 匯入既有 Excel（先預覽、標示衝突，確認後才寫入）
@@ -157,7 +157,7 @@ Telegram 憑證只從環境變數讀取，不會寫入資料庫，也不會出�
 - 設備換 IP 後，**IP 位址核對**會列出仍寫著舊 IP 的紀錄，可更新本機紀錄或保留原值。
 - Tunnel 與 Nginx 的設定內容可貼上存檔並保留修改版本，存檔前會擋下私鑰、Tunnel 憑證與 token 等機密。
 
-詳細說明與「主頁與 API 分路徑／分網域」「Split DNS」範例見 [guide/access.md](guide/access.md)。
+詳細說明與「主頁與 API 分路徑／分網域」「Split DNS」範例見 [guide/access.md](guide/access.md)；關聯圖與箭頭語意見 [guide/graphs.md](guide/graphs.md)。
 
 ### 備份
 

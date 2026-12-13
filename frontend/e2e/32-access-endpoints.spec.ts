@@ -30,7 +30,7 @@ test.beforeAll(async ({ browser }) => {
   ])
   const nginx = await device('入口 Nginx', 'NAS', [['00:11:32:00:32:03', '192.168.50.93']])
   ids.host = host.id
-  ids.service = ((await find('/api/services', '入口服務')) ?? (await apiPost(page, '/api/services', { name: '入口服務', host_device_id: host.id, port: 8080 }))).id
+  ids.service = ((await find('/api/services', '入口服務')) ?? (await apiPost(page, '/api/services', { name: '入口服務', host_device_id: host.id, ports: [{ host_port: 8080, transport: 'tcp', app_protocol: 'http' }] }))).id
   const sites = (await (await page.request.get('/api/nginx-sites')).json()) as { id: number; server_name: string }[]
   let site = sites.find((s) => s.server_name === 'portal.example.com')
   if (!site) {
@@ -239,7 +239,7 @@ test('服務清單依存取範圍與連線方式篩選，服務表單不再有�
 })
 
 test('內網建議：多 IP 可選、可調整並預覽，略過不建立，確認後不再重複建議', async ({ page }) => {
-  const svc = await apiPost(page, '/api/services', { name: `建議服務-${Date.now()}`, host_device_id: ids.host, port: 3000 })
+  const svc = await apiPost(page, '/api/services', { name: `建議服務-${Date.now()}`, host_device_id: ids.host, ports: [{ host_port: 3000, transport: 'tcp', app_protocol: 'http' }] })
   await page.goto(`/services/${svc.id}`)
   const panel = page.getByTestId('internal-suggestion')
   await expect(panel.getByRole('radio')).toHaveCount(2)
@@ -262,5 +262,5 @@ test('內網建議：多 IP 可選、可調整並預覽，略過不建立，確�
   await expect(page.getByTestId('suggestion-preview')).toHaveText('http://192.168.50.91:3000/')
   await panel.getByRole('button', { name: '確認建立' }).click()
   await expect(panel.getByRole('radio')).toHaveCount(1)
-  await expect(panel.getByRole('radio')).toHaveAccessibleName('192.168.50.92')
+  await expect(panel.getByRole('radio')).toHaveAccessibleName('192.168.50.92・3000/TCP')
 })

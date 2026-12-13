@@ -11,9 +11,16 @@ from sqlalchemy.orm import Session
 from app.db import get_db, get_or_404
 from app.errors import AppError
 from app.models import AccessReview, AccessRoute, Device, NginxLocation, NginxSite, Service
-from app.schemas import OptionalAddress, OptionalLongText, OptionalText, Ref
+from app.schemas import (
+    OptionalAddress,
+    OptionalLongText,
+    OptionalText,
+    Ref,
+    ServicePortOut,
+    port_out,
+)
 from app.services import snapshots
-from app.services.access import access_references
+from app.services.access import access_references, ensure_port_of_service
 from app.services.secrets_guard import ensure_no_secret
 
 router = APIRouter(prefix="/nginx-sites", tags=["nginx"])
@@ -47,6 +54,8 @@ class LocationIn(BaseModel):
     path: LocationPath
     upstream: OptionalAddress = None
     service_id: int | None = None
+    # 綁定服務的目標埠（選填），須屬於 service_id；未選埠的規則照常運作
+    service_port_id: int | None = None
     notes: OptionalLongText = None
 
     # 位址格式在輸入邊界檢查一次；Port 需在 1–65535
@@ -69,6 +78,7 @@ class LocationOut(BaseModel):
     path: str
     upstream: str | None
     service: Ref | None
+    service_port: ServicePortOut | None
     notes: str | None
 
 
@@ -105,6 +115,7 @@ def location_out(location: NginxLocation) -> LocationOut:
         path=location.path,
         upstream=location.upstream,
         service=Ref(id=service.id, name=service.name) if service else None,
+        service_port=port_out(location.service_port) if location.service_port else None,
         notes=location.notes,
     )
 
@@ -204,7 +215,7 @@ def save_snapshot(site_id: int, body: SnapshotIn, request: Request, db: DbSessio
     return SnapshotOut.model_validate(snapshot)
 
 
-# 寫入 Location：位址與服務至少一項、服務須存在、位址與備註做機密偵測；同站台路徑重複時 409。
+# 寫入 Location：位址與服務至少一項、服務須存在、目標埠須屬於該服務、位址與備註做機密偵測；同站台路徑重複時 409。
 def _apply_location(db: Session, location: NginxLocation, body: LocationIn) -> LocationOut:
     if body.upstream is None and body.service_id is None:
         raise AppError(
@@ -212,6 +223,7 @@ def _apply_location(db: Session, location: NginxLocation, body: LocationIn) -> L
         )
     if body.service_id is not None and db.get(Service, body.service_id) is None:
         raise AppError(422, "invalid_reference", "服務不存在", field="service_id")
+    ensure_port_of_service(db, body.service_id, body.service_port_id)
     ensure_no_secret(body.upstream, "upstream")
     ensure_no_secret(body.notes, "notes")
     for key, value in body.model_dump().items():

@@ -11,6 +11,7 @@ from app.routers.attachments import AttachmentOut, attachment_out
 from app.routers.devices import device_detail, load_device
 from app.routers.services import ServiceOut, service_out
 from app.schemas import DeviceDetailOut, Ref
+from app.services import networking
 from app.services.access import service_access_map
 
 router = APIRouter(tags=["devices"])
@@ -75,11 +76,12 @@ def device_overview(device_id: int, db: DbSession) -> DeviceOverviewOut:
         select(Attachment).where(Attachment.device_id == device_id).order_by(Attachment.uploaded_at)
     ).all()
     access_map = service_access_map(db)
+    nodes = networking.load_nodes(db)
     return DeviceOverviewOut(
         **detail.model_dump(),
         services=[
             HostedService(
-                **service_out(db, s, access_map).model_dump(),
+                **service_out(db, s, access_map, nodes).model_dump(),
                 on_child=s.host_device_id != device_id,
             )
             for s in services

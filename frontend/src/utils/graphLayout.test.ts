@@ -34,3 +34,33 @@ describe('layoutGraph', () => {
     expect(result.edges[1].label).toBeUndefined()
   })
 })
+
+describe('平行邊與連線語意', () => {
+  const services = [
+    { id: 'service:a', kind: 'service', label: 'A', link: '/services/a' },
+    { id: 'service:b', kind: 'service', label: 'B', link: '/services/b' },
+  ]
+
+  it('同一對節點的多筆關聯各自保留 id、標籤與語意，並分開排線', () => {
+    const result = layoutGraph(services, [
+      { id: 'dep:1', source: 'service:a', target: 'service:b', label: 'API 呼叫', kind: 'dependency' },
+      { id: 'dep:2', source: 'service:a', target: 'service:b', label: '快取', kind: 'dependency' },
+      { id: 'dep:3', source: 'service:b', target: 'service:a', label: 'API 呼叫', kind: 'dependency' },
+    ])
+    expect(result.edges.map((e) => e.id)).toEqual(['dep:1', 'dep:2', 'dep:3'])
+    expect(result.edges.map((e) => e.semantic)).toEqual(['dependency', 'dependency', 'dependency'])
+    const [first, second, back] = result.edges
+    expect(first.offset).not.toBe(second.offset)
+    expect(Math.abs(first.offset - second.offset)).toBeGreaterThanOrEqual(20)
+    // 反方向不是平行邊，不需要偏移
+    expect(back.offset).toBe(0)
+  })
+
+  it('沒有 id 的舊資料仍以起訖組成 id，部署線保留虛線語意', () => {
+    const [edge] = layoutGraph(services, [{ source: 'service:a', target: 'service:b', kind: 'deployment' }]).edges
+    expect(edge.id).toBe('service:a->service:b')
+    expect(edge.semantic).toBe('deployment')
+    expect(edge.deployment).toBe(true)
+    expect(edge.offset).toBe(0)
+  })
+})

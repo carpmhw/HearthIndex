@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,8 +17,28 @@ from app.models import (
     NginxLocation,
     NginxSite,
     Service,
+    ServiceNetwork,
+    ServicePort,
 )
-from app.schemas import OptionalLongText, OptionalText, Ref
+from app.schemas import (
+    AppProtocol,
+    OptionalLongText,
+    OptionalText,
+    Ref,
+    ServicePortOut,
+    ServiceRef,
+    Transport,
+    port_out,
+)
+
+NetworkMode = Literal["bridge", "host", "custom", "service", "container", "none"]
+from app.routers.dependencies import (
+    DependencyOut,
+    dependency_conflicts,
+    dependency_lists,
+    port_dependency_conflicts,
+)
+from app.services import networking
 from app.services.access import (
     Target,
     UrlKey,
@@ -41,17 +61,41 @@ DeployMethod = Literal["docker", "system"]
 Method = Literal["direct", "nginx", "tunnel", "tunnel_nginx"]
 UrlText = Annotated[str, Field(pattern=r"^https?://\S+$", max_length=255)]
 AccessMap = dict[int, list[tuple[AccessRoute, Target]]]
+PortNumber = Annotated[int, Field(ge=1, le=65535)]
 
 
-# 對外方式與公開網址不再由使用者填寫，改由存取路徑推導
+# 一筆連接埠；帶 id 表示修改既有埠（須屬於此服務），不帶表示新增。協定預設未指定，不依號碼猜測。
+class ServicePortIn(BaseModel):
+    id: int | None = None
+    purpose: OptionalText = None
+    host_port: PortNumber | None = None
+    container_port: PortNumber | None = None
+    transport: Transport = "unspecified"
+    app_protocol: AppProtocol = "unspecified"
+    notes: OptionalLongText = None
+
+
+# 對外方式與公開網址不再由使用者填寫，改由存取路徑推導；連接埠以 ports 陣列整組送出
 class ServiceIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     host_device_id: int
-    port: int | None = Field(default=None, ge=1, le=65535)
+    ports: list[ServicePortIn] = []
     deploy_method: DeployMethod = "docker"
+    # Docker 網路模式；None＝未指定。custom 需填 network_name，service／container 需選同主機的 Docker 服務
+    network_mode: NetworkMode | None = None
+    network_name: OptionalText = None
+    network_target_id: int | None = None
     backup_method: OptionalText = None
     monitor_url: UrlText | None = None
     notes: OptionalLongText = None
+
+    # 舊版單一 port 欄位明確拒絕：舊用戶端若照舊送出，靜默忽略會讓使用者以為已保存
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_legacy_port(cls, data: object) -> object:
+        if isinstance(data, dict) and "port" in data:
+            raise ValueError("port 已改為 ports 陣列，請更新用戶端")
+        return data
 
 
 # 一條明確綁定此服務的 Location；id 為站台 id（供連結），同站台多條規則各列一筆。
@@ -77,6 +121,8 @@ class AccessEntry(BaseModel):
     tunnel: Ref | None
     nginx_site: Ref | None
     location_path: str | None
+    # 目標服務埠：直接連線與 Tunnel 取路徑指定的埠，經站台取 Location 指定的埠；未指定為 None
+    service_port: ServicePortOut | None
 
 
 class ServiceAccess(BaseModel):
@@ -86,12 +132,29 @@ class ServiceAccess(BaseModel):
     entries: list[AccessEntry]
 
 
+# 經此服務發布的其他服務映射（共用此服務的網路時，主機埠由這一端發布）
+class PublishedPort(BaseModel):
+    service: Ref
+    port: ServicePortOut
+
+
 class ServiceOut(BaseModel):
     id: int
     name: str
     host: Ref
-    port: int | None
+    ports: list[ServicePortOut]
     deploy_method: DeployMethod
+    network_mode: NetworkMode | None
+    network_name: str | None
+    network_target: ServiceRef | None
+    # 共用網路時實際發布主機埠的最終服務；自己發布時為 None
+    publisher: Ref | None
+    # 直接共用此服務網路的服務
+    network_users: list[Ref]
+    published_ports: list[PublishedPort]
+    # 服務關聯：本服務使用的服務、使用本服務的服務（含共用網路的唯讀投影）
+    uses: list[DependencyOut]
+    used_by: list[DependencyOut]
     backup_method: str | None
     monitor_url: str | None
     notes: str | None
@@ -103,14 +166,47 @@ class ServiceOut(BaseModel):
 
 class InternalAccessIn(BaseModel):
     url: str = Field(min_length=1, max_length=600)
+    # 建議所依據的服務埠；記為新路徑的目標埠
+    service_port_id: int | None = None
 
 
 _METHOD_ORDER = ["direct", "nginx", "tunnel", "tunnel_nginx"]
 
 
+# 一個入口實際指向的服務埠：經站台時以匹配的 Location 為準，否則用路徑自己指定的埠
+def _target_port(route: AccessRoute, target: Target) -> ServicePortOut | None:
+    port = target.location.service_port if target.location else route.service_port
+    return port_out(port) if port else None
+
+
 # 組出服務輸出：存取摘要由已確認路徑推導、反向代理由 Nginx Location 反查，都不在服務上另存。
 # 反向代理只列明確綁定此服務的規則；只填位址的規則不猜測對應服務。access_map 由呼叫端一次算好傳入。
-def service_out(db: Session, service: Service, access_map: AccessMap) -> ServiceOut:
+# nodes 是網路設定快照（networking.load_nodes），清單類呼叫端一次載入後傳入，避免逐筆重載。
+def service_out(
+    db: Session, service: Service, access_map: AccessMap, nodes: dict | None = None
+) -> ServiceOut:
+    nodes = nodes if nodes is not None else networking.load_nodes(db)
+    publisher_id = networking.publisher_of(nodes, service.id)
+    users = sorted(
+        (
+            n
+            for n in nodes.values()
+            if n.target_id == service.id and n.mode in networking.SHARED_MODES
+        ),
+        key=lambda n: n.name,
+    )
+    published_ids = [
+        k for k in nodes if k != service.id and networking.publisher_of(nodes, k) == service.id
+    ]
+    published = db.scalars(
+        select(ServicePort)
+        .join(Service)
+        .where(ServicePort.service_id.in_(published_ids), ServicePort.host_port.is_not(None))
+        .order_by(Service.name, ServicePort.id)
+    ).all()
+    network = service.network
+    target = network.target if network else None
+    uses, used_by = dependency_lists(db, service)
     locations = db.scalars(
         select(NginxLocation)
         .join(NginxSite)
@@ -125,8 +221,25 @@ def service_out(db: Session, service: Service, access_map: AccessMap) -> Service
         id=service.id,
         name=service.name,
         host=Ref(id=service.host.id, name=service.host.name),
-        port=service.port,
+        ports=[port_out(p) for p in service.ports],
         deploy_method=service.deploy_method,
+        network_mode=network.mode if network else None,
+        network_name=network.name if network else None,
+        network_target=ServiceRef(
+            id=target.id, name=target.name, host=Ref(id=target.host.id, name=target.host.name)
+        )
+        if target
+        else None,
+        publisher=Ref(id=publisher_id, name=nodes[publisher_id].name)
+        if publisher_id != service.id
+        else None,
+        network_users=[Ref(id=n.id, name=n.name) for n in users],
+        published_ports=[
+            PublishedPort(service=Ref(id=p.service.id, name=p.service.name), port=port_out(p))
+            for p in published
+        ],
+        uses=uses,
+        used_by=used_by,
         backup_method=service.backup_method,
         monitor_url=service.monitor_url,
         notes=service.notes,
@@ -155,6 +268,7 @@ def service_out(db: Session, service: Service, access_map: AccessMap) -> Service
                         else None
                     ),
                     location_path=target.location.path if target.location else None,
+                    service_port=_target_port(route, target),
                 )
                 for route, target in entries
             ],
@@ -174,12 +288,98 @@ def service_out(db: Session, service: Service, access_map: AccessMap) -> Service
     )
 
 
-# 寫入欄位：執行主機須存在。
+# 仍指定這些服務埠為目標的存取路徑與 Location；刪除埠或服務前用來列出參照者
+def port_references(db: Session, port_ids: set[int]) -> list[dict]:
+    if not port_ids:
+        return []
+    conflicts = [
+        {"kind": "存取網址", "id": route.endpoint_id, "name": route_url(route)}
+        for route in db.scalars(
+            select(AccessRoute).where(AccessRoute.service_port_id.in_(port_ids))
+        )
+    ]
+    conflicts += [
+        {
+            "kind": "Nginx 規則",
+            "id": loc.id,
+            "name": f"{loc.site.server_name}:{loc.site.listen_port} {loc.path}",
+        }
+        for loc in db.scalars(
+            select(NginxLocation).where(NginxLocation.service_port_id.in_(port_ids))
+        )
+    ]
+    conflicts += port_dependency_conflicts(db, port_ids)
+    return conflicts
+
+
+# 寫入欄位與連接埠，所有檢查都在修改物件前完成，錯誤不留下部分資料：
+# 每筆至少一個埠號、系統服務沒有容器埠；同服務「主機埠＋傳輸協定」唯一，純容器埠以「容器埠＋傳輸協定」去重（409）。
+# 連接埠依 id 差異更新而不是整批刪除重建，讓存取路徑與 Location 的指定保持有效；
+# 被移除的埠若仍被指定為目標就 409 並列出參照者。
 def _apply(db: Session, service: Service, body: ServiceIn) -> None:
     if db.get(Device, body.host_device_id) is None:
         raise AppError(422, "invalid_reference", "執行主機不存在", field="host_device_id")
-    for key, value in body.model_dump().items():
+    existing = {p.id: p for p in service.ports}
+    seen: set[tuple] = set()
+    for i, item in enumerate(body.ports):
+        field = f"ports.{i}."
+        if item.id is not None and item.id not in existing:
+            raise AppError(422, "invalid_reference", "連接埠不屬於此服務", field=f"{field}id")
+        if item.host_port is None and item.container_port is None:
+            raise AppError(
+                422, "port_number_required", "請填寫主機埠或容器埠", field=f"{field}host_port"
+            )
+        if body.deploy_method == "system" and item.container_port is not None:
+            raise AppError(
+                422,
+                "container_port_not_applicable",
+                "系統服務沒有容器埠",
+                field=f"{field}container_port",
+            )
+        if item.host_port is not None:
+            key, column, label = ("host", item.host_port, item.transport), "host_port", "主機埠"
+        else:
+            key = ("container", item.container_port, item.transport)
+            column, label = "container_port", "容器埠"
+        if key in seen:
+            raise AppError(
+                409, "duplicate_port", f"已有相同傳輸協定的{label}", field=f"{field}{column}"
+            )
+        seen.add(key)
+    networking.validate(
+        db,
+        networking.Node(
+            id=service.id,
+            name=body.name,
+            host_id=body.host_device_id,
+            deploy=body.deploy_method,
+            mode=body.network_mode,
+            target_id=body.network_target_id,
+            ports=[
+                networking.PortDraft(p.host_port, p.container_port, p.transport) for p in body.ports
+            ],
+        ),
+        body.network_name,
+    )
+    removed = set(existing) - {item.id for item in body.ports}
+    conflicts = port_references(db, removed)
+    if conflicts:
+        names = "、".join(c["name"] for c in conflicts)
+        raise AppError(
+            409, "port_referenced", f"連接埠仍被指定為目標：{names}", conflicts=conflicts
+        )
+    network_fields = {"network_mode", "network_name", "network_target_id"}
+    for key, value in body.model_dump(exclude={"ports", *network_fields}).items():
         setattr(service, key, value)
+    networking.apply_network(service, body.network_mode, body.network_name, body.network_target_id)
+    ports = []
+    for item in body.ports:
+        port = existing.get(item.id) if item.id is not None else None
+        port = port or ServicePort()
+        for key, value in item.model_dump(exclude={"id"}).items():
+            setattr(port, key, value)
+        ports.append(port)
+    service.ports = ports
 
 
 # 服務清單：依執行主機、部署方式、可達網路與連線方式篩選，關鍵字比對名稱與完整存取網址。
@@ -199,6 +399,7 @@ def list_services(
     if deploy_method:
         query = query.where(Service.deploy_method == deploy_method)
     access_map = service_access_map(db)
+    nodes = networking.load_nodes(db)
     needle = q.strip().lower()
     result = []
     for service in db.scalars(query):
@@ -208,7 +409,7 @@ def list_services(
         texts = [service.name] + [target.url for _, target in entries]
         if needle and not any(needle in t.lower() for t in texts):
             continue
-        result.append(service_out(db, service, access_map))
+        result.append(service_out(db, service, access_map, nodes))
     return result
 
 
@@ -235,11 +436,11 @@ def update_service(service_id: int, body: ServiceIn, db: DbSession) -> ServiceOu
     service = get_or_404(db, Service, service_id, "服務")
     _apply(db, service, body)
     db.commit()
-    db.refresh(service)
+    db.expire_all()
     return service_out(db, service, service_access_map(db))
 
 
-# 仍被 Nginx Location、存取路徑或待確認紀錄參照時不能刪除，並列出參照者。
+# 仍被 Nginx Location、存取路徑、待確認紀錄、服務關聯參照，或有其他服務共用它的網路時不能刪除，並列出參照者。
 @router.delete("/{service_id}", status_code=204)
 def delete_service(service_id: int, db: DbSession) -> None:
     service = get_or_404(db, Service, service_id, "服務")
@@ -259,6 +460,13 @@ def delete_service(service_id: int, db: DbSession) -> None:
         {"kind": "待確認紀錄", "id": review.id, "name": review_label(review)}
         for review in db.scalars(select(AccessReview).where(AccessReview.service_id == service_id))
     ]
+    conflicts += [
+        {"kind": "共用網路", "id": n.service.id, "name": n.service.name}
+        for n in db.scalars(
+            select(ServiceNetwork).where(ServiceNetwork.target_service_id == service_id)
+        )
+    ]
+    conflicts += dependency_conflicts(db, service_id)
     if conflicts:
         names = "、".join(c["name"] for c in conflicts)
         raise AppError(409, "service_referenced", f"仍被參照：{names}", conflicts=conflicts)
@@ -266,13 +474,31 @@ def delete_service(service_id: int, db: DbSession) -> None:
     db.commit()
 
 
-# 依服務執行主機的每個 IP 與服務 Port 建議 upstream 位址（多 IP 全列為候選，依位址排序）；
-# 只是建議，由使用者採用，不反解析容器名稱。服務沒有 Port 時只給 IP。
+# 可用來產生網址建議的服務埠：有主機埠、應用協定為 HTTP／HTTPS 且不是 UDP。
+# 純容器埠（主機上連不到）、未指定或其他用途的埠不建議，避免把 DNS、SSH 等埠當成網頁入口。
+def _web_ports(service: Service) -> list[ServicePort]:
+    return [
+        p
+        for p in service.ports
+        if p.host_port is not None and p.app_protocol in ("http", "https") and p.transport != "udp"
+    ]
+
+
+# 依服務的 HTTP／HTTPS 主機埠與執行主機的每個 IP 建議 upstream 位址（依埠、再依位址排序）；
+# 指定 service_port_id 時只列該埠，選到非 Web 埠就沒有建議。只是建議，由使用者採用，不反解析容器名稱；
+# 容器位址（例如 http://app:8000）由使用者手填。
 @router.get("/{service_id}/upstream-suggestions", response_model=list[str])
-def upstream_suggestions(service_id: int, db: DbSession) -> list[str]:
+def upstream_suggestions(
+    service_id: int, db: DbSession, service_port_id: int | None = None
+) -> list[str]:
     service = get_or_404(db, Service, service_id, "服務")
-    suffix = f":{service.port}" if service.port else ""
-    return [f"http://{ip}{suffix}" for ip in _host_ips(db, service)]
+    ports = _web_ports(service)
+    if service_port_id is not None:
+        if all(p.id != service_port_id for p in service.ports):
+            raise AppError(422, "invalid_reference", "服務埠不屬於此服務", field="service_port_id")
+        ports = [p for p in ports if p.id == service_port_id]
+    ips = _host_ips(db, service)
+    return [f"{p.app_protocol}://{ip}:{p.host_port}" for p in ports for ip in ips]
 
 
 # 服務執行主機已配置的 IP（去重、依位址排序）
@@ -288,13 +514,17 @@ def _host_ips(db: Session, service: Service) -> list[str]:
     )
 
 
-# 內網直接連線建議：主機有配置 IP 且服務有 Port 時，每個 IP 一個 http 根網址候選；
+class AccessSuggestion(BaseModel):
+    url: str
+    ip: str
+    service_port: ServicePortOut
+
+
+# 內網直接連線建議：已配置 IP × HTTP／HTTPS 主機埠，各產生一個根網址候選（協定取埠的應用協定）；
 # 已有同網址、指向此服務的內網直接連線就不再建議。只是建議，建立需使用者確認（見下方端點）。
-@router.get("/{service_id}/access-suggestions", response_model=list[str])
-def access_suggestions(service_id: int, db: DbSession) -> list[str]:
+@router.get("/{service_id}/access-suggestions", response_model=list[AccessSuggestion])
+def access_suggestions(service_id: int, db: DbSession) -> list[AccessSuggestion]:
     service = get_or_404(db, Service, service_id, "服務")
-    if not service.port:
-        return []
     existing = {
         route_url(r)
         for r in db.scalars(
@@ -305,12 +535,18 @@ def access_suggestions(service_id: int, db: DbSession) -> list[str]:
             )
         )
     }
-    urls = [endpoint_url(UrlKey("http", ip, service.port, "/")) for ip in _host_ips(db, service)]
-    return [u for u in urls if u not in existing]
+    ips = _host_ips(db, service)
+    result = []
+    for port in _web_ports(service):
+        for ip in ips:
+            url = endpoint_url(UrlKey(port.app_protocol, ip, port.host_port, "/"))
+            if url not in existing:
+                result.append(AccessSuggestion(url=url, ip=ip, service_port=port_out(port)))
+    return result
 
 
 # 使用者確認內網建議後建立：網址已存在（例如已有同網址的外網紀錄）就沿用並新增內網路徑，
-# 已有相同的內網直接連線時 409。
+# 已有相同的內網直接連線時 409。建議所依據的服務埠記為路徑的目標埠（須屬於此服務）。
 @router.post("/{service_id}/internal-access", status_code=201)
 def create_internal_access(service_id: int, body: InternalAccessIn, db: DbSession) -> dict:
     get_or_404(db, Service, service_id, "服務")
@@ -331,6 +567,7 @@ def create_internal_access(service_id: int, body: InternalAccessIn, db: DbSessio
         "access_protected": False,
         "internal_address": None,
         "service_id": service_id,
+        "service_port_id": body.service_port_id,
         "nginx_site_id": None,
         "tunnel_id": None,
         "notes": None,

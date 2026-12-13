@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Controls } from '@vue-flow/controls'
 import '@vue-flow/controls/dist/style.css'
-import { Handle, Position, VueFlow, getRectOfNodes, getTransformForBounds, type VueFlowStore } from '@vue-flow/core'
+import { BaseEdge, Handle, MarkerType, Position, VueFlow, getRectOfNodes, getTransformForBounds, type VueFlowStore } from '@vue-flow/core'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import { NButton, NSelect } from 'naive-ui'
@@ -60,6 +60,15 @@ function readableView() {
 }
 
 // VueFlow 依節點組合重建時會再次觸發，因此換圖也回到自動模式
+// 匯出「目前視野」用：畫布平移縮放與可見尺寸；畫布尚未就緒時回傳 null。只讀取，不改變視野
+function viewport() {
+  if (!flow || !container.value) return null
+  const { x, y, zoom } = flow.getViewport()
+  return { x, y, zoom, width: container.value.clientWidth, height: container.value.clientHeight }
+}
+
+defineExpose({ viewport })
+
 function onPaneReady(instance: VueFlowStore) {
   flow = instance
   mode = 'auto'
@@ -144,12 +153,35 @@ const flowNodes = computed(() =>
     return { ...n, class: cls }
   }),
 )
+// 連線依語意加上線型 class（edge-{語意}），並以箭頭標示方向；Connector 部署不是轉送，不畫箭頭。
+// 同方向的平行邊改用 parallel 自訂連線，依 offset 彎曲分開。
 const flowEdges = computed(() =>
   layout.value.edges.map((e) => {
     const cls = !related.value ? '' : e.source === props.focus || e.target === props.focus ? 'edge-related' : 'edge-dim'
-    return { ...e, class: [cls, e.deployment ? 'edge-deploy' : ''].filter(Boolean).join(' ') }
+    return {
+      ...e,
+      type: e.offset ? 'parallel' : 'default',
+      data: { offset: e.offset },
+      markerEnd: e.deployment ? undefined : MarkerType.ArrowClosed,
+      class: [cls, e.deployment ? 'edge-deploy' : '', `edge-${e.semantic}`].filter(Boolean).join(' '),
+    }
   }),
 )
+
+// 平行邊的路徑：以起訖中點往垂直方向偏移 offset 的二次曲線，標籤放在曲線頂點
+function parallelPath(p: { sourceX: number; sourceY: number; targetX: number; targetY: number; data: { offset: number } }) {
+  const dx = p.targetX - p.sourceX
+  const dy = p.targetY - p.sourceY
+  const length = Math.hypot(dx, dy) || 1
+  // 控制點偏移量取兩倍，曲線頂點才會落在 offset 處
+  const cx = (p.sourceX + p.targetX) / 2 - (dy / length) * p.data.offset * 2
+  const cy = (p.sourceY + p.targetY) / 2 + (dx / length) * p.data.offset * 2
+  return {
+    path: `M ${p.sourceX},${p.sourceY} Q ${cx},${cy} ${p.targetX},${p.targetY}`,
+    labelX: (p.sourceX + 2 * cx + p.targetX) / 4,
+    labelY: (p.sourceY + 2 * cy + p.targetY) / 4,
+  }
+}
 
 const labelOf = (id: string) => props.nodes.find((n) => n.id === id)?.label ?? id
 const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}（${KIND_LABELS[n.kind] ?? n.kind}）`, value: n.id })))
@@ -205,6 +237,18 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
             <span v-if="data.sublabel" class="sub">{{ data.sublabel }}</span>
           </RouterLink>
           <Handle type="source" :position="Position.Right" />
+        </template>
+        <template #edge-parallel="edge">
+          <BaseEdge
+            :id="edge.id"
+            :path="parallelPath(edge).path"
+            :label-x="parallelPath(edge).labelX"
+            :label-y="parallelPath(edge).labelY"
+            :label="edge.label"
+            :marker-end="edge.markerEnd"
+            :style="edge.style"
+            :interaction-width="edge.interactionWidth"
+          />
         </template>
         <Controls :show-interactive="false" :show-fit-view="false" @zoom-in="onUserMove" @zoom-out="onUserMove" />
       </VueFlow>
@@ -380,5 +424,39 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
 /* Connector 部署：Tunnel 跑在哪台主機，不是轉送路徑的一段，以虛線區分 */
 .graph :deep(.vue-flow__edge.edge-deploy .vue-flow__edge-path) {
   stroke-dasharray: 5 4;
+}
+
+/* 服務層關係的線型與顏色，與 GraphsPage 的圖例相同（文字標籤也會寫出類型）。
+   實線＝轉送類（代理轉發、入站發布），虛線＝服務層依賴，點線＝共用網路 */
+.graph :deep(.vue-flow__edge.edge-proxy .vue-flow__edge-path) {
+  stroke: var(--amber);
+  stroke-width: 2;
+}
+
+.graph :deep(.vue-flow__edge.edge-publish .vue-flow__edge-path) {
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+
+.graph :deep(.vue-flow__edge.edge-scrape .vue-flow__edge-path) {
+  stroke: var(--success);
+  stroke-dasharray: 6 4;
+}
+
+.graph :deep(.vue-flow__edge.edge-dependency .vue-flow__edge-path) {
+  stroke: var(--ink-soft);
+  stroke-dasharray: 6 4;
+}
+
+.graph :deep(.vue-flow__edge.edge-shared_network .vue-flow__edge-path) {
+  stroke: var(--ink-soft);
+  stroke-dasharray: 1 4;
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+
+.graph :deep(.vue-flow__edge.edge-gateway .vue-flow__edge-path) {
+  stroke: var(--orange);
+  stroke-dasharray: 10 4 2 4;
 }
 </style>

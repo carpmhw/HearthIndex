@@ -38,6 +38,11 @@
   --diff-added-ink: #1f6b3d;
   --diff-removed-bg: #fbe5e3;
   --diff-removed-ink: #9a2a24;
+  /* 存取路徑的網路範圍徽章：內網綠、外網藍，搭配「內網／外網」文字，不只靠顏色區分 */
+  --scope-internal-bg: #e3f4e8;
+  --scope-internal-ink: #1f6b3d;
+  --scope-external-bg: #e7eef7;
+  --scope-external-ink: #2b5f9e;
   /* 導覽（側欄、手機頂列）跟隨外觀。
      --nav-bg 也是瀏覽器列顏色，改值時須同步 index.html 的預設 meta、防閃爍腳本與 preferences.ts。 */
   --nav-bg: #f6f8fa;
@@ -102,6 +107,10 @@
   --diff-added-ink: #a3eda8;
   --diff-removed-bg: #4f2422;
   --diff-removed-ink: #ffbab4;
+  --scope-internal-bg: #224024;
+  --scope-internal-ink: #a3eda8;
+  --scope-external-bg: #154658;
+  --scope-external-ink: #5fd1f7;
   --nav-bg: #151829;
   --nav-ink: #e8eef6;
   --nav-ink-soft: #a8b8cc;

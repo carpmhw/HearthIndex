@@ -25,8 +25,8 @@ test.beforeAll(async ({ browser }) => {
     }
   }
   const nginx = (await find('/api/devices', '規則 Nginx')) ?? (await apiPost(page, '/api/devices', { name: '規則 Nginx', type_id: await typeId(page, 'NAS') }))
-  ids.web = ((await find('/api/services', '規則前端')) ?? (await apiPost(page, '/api/services', { name: '規則前端', host_device_id: vm.id, port: 3000 }))).id
-  ids.api = ((await find('/api/services', '規則後端')) ?? (await apiPost(page, '/api/services', { name: '規則後端', host_device_id: vm.id, port: 8000 }))).id
+  ids.web = ((await find('/api/services', '規則前端')) ?? (await apiPost(page, '/api/services', { name: '規則前端', host_device_id: vm.id, ports: [{ host_port: 3000, transport: 'tcp', app_protocol: 'http' }] }))).id
+  ids.api = ((await find('/api/services', '規則後端')) ?? (await apiPost(page, '/api/services', { name: '規則後端', host_device_id: vm.id, ports: [{ host_port: 8000, transport: 'tcp', app_protocol: 'http' }] }))).id
   const sites = (await (await page.request.get('/api/nginx-sites')).json()) as { id: number; server_name: string }[]
   ids.site = (sites.find((s) => s.server_name === 'rules.example.com') ?? (await apiPost(page, '/api/nginx-sites', { host_device_id: nginx.id, server_name: 'rules.example.com', listen_port: 80 }))).id
   await page.close()
