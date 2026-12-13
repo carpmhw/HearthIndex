@@ -46,6 +46,19 @@ def test_csv_export_zip(client):
     assert json.loads(ups["field_definitions"])[1]["key"] == "battery_replaced_on"
 
 
+def test_unavailable_export(client):
+    make_device(client, "舊設備", serial_number_reason="none", purchase_date_unavailable=True)
+    device = client.get("/api/export/json").json()["tables"]["devices"][0]
+    assert device["serial_number_reason"] == "none"
+    assert device["purchase_date_unavailable"] is True
+    assert device["serial_number"] is device["purchase_date"] is None
+    with zipfile.ZipFile(io.BytesIO(client.get("/api/export/csv").content)) as archive:
+        row = next(csv.DictReader(io.StringIO(archive.read("devices.csv").decode("utf-8-sig"))))
+    assert row["serial_number_reason"] == "none"
+    assert row["purchase_date_unavailable"].lower() == "true"
+    assert row["serial_number"] == row["purchase_date"] == ""
+
+
 def test_export_requires_login(anon_client):
     assert anon_client.get("/api/export/json").status_code == 401
     assert anon_client.get("/api/export/csv").status_code == 401

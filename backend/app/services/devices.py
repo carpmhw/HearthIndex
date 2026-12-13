@@ -3,12 +3,25 @@
 import re
 from collections.abc import Callable
 from datetime import date
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
-from app.models import Device, DeviceType, Interface, NginxSite, Renewal, Service, Tunnel
+from app.models import (
+    Device,
+    DeviceType,
+    Interface,
+    NginxSite,
+    Renewal,
+    Service,
+    Tunnel,
+    TunnelConnector,
+)
+
+if TYPE_CHECKING:
+    from app.schemas import DeviceIn
 
 INACTIVE_STATUSES = {"retired", "transferred"}
 
@@ -160,7 +173,7 @@ def _renewals(db: Session, device_id: int) -> list[dict]:
     return [{"kind": "到期項目", "id": r.id, "name": r.name} for r in rows]
 
 
-# 第三期：作為服務、Nginx 站台或 cloudflared 的執行主機。
+# 第三期：作為服務、Nginx 站台的執行主機，或部署了 Tunnel Connector。
 @device_reference
 def _hosted_records(db: Session, device_id: int) -> list[dict]:
     refs = [
@@ -171,9 +184,16 @@ def _hosted_records(db: Session, device_id: int) -> list[dict]:
         {"kind": "Nginx 站台主機", "id": n.id, "name": n.server_name}
         for n in db.scalars(select(NginxSite).where(NginxSite.host_device_id == device_id))
     ]
+    # 同一通道在此設備有多筆部署時只列一次
     refs += [
-        {"kind": "Tunnel 執行主機", "id": t.id, "name": t.name}
-        for t in db.scalars(select(Tunnel).where(Tunnel.host_device_id == device_id))
+        {"kind": "Tunnel Connector", "id": t.id, "name": t.name}
+        for t in db.scalars(
+            select(Tunnel)
+            .join(TunnelConnector)
+            .where(TunnelConnector.device_id == device_id)
+            .distinct()
+            .order_by(Tunnel.name)
+        )
     ]
     return refs
 
@@ -187,7 +207,24 @@ def delete_device(db: Session, device: Device) -> None:
     db.delete(device)
 
 
-# 待補資料：可信度為推估或不詳，或實體設備缺序號／購買日；已淘汰與已轉出不列入。回傳缺少項目。
+# 必須在日期正規化前檢查，避免「不詳」清掉實值而掩蓋矛盾的輸入。
+def validate_unavailable_data(body: "DeviceIn") -> None:
+    if body.serial_number_reason and body.serial_number:
+        raise AppError(
+            422, "serial_number_conflict", "已填序號，請取消缺值原因", field="serial_number_reason"
+        )
+    if body.purchase_date_unavailable and (
+        body.purchase_date is not None or body.purchase_date_precision != "unknown"
+    ):
+        raise AppError(
+            422,
+            "purchase_date_conflict",
+            "已有購買日期或精確度，請取消無法確認",
+            field="purchase_date_unavailable",
+        )
+
+
+# 缺值原因只排除對應欄位，不能代替整台設備的資料核實。
 def missing_items(device: Device) -> list[str]:
     if device.status in INACTIVE_STATUSES:
         return []
@@ -195,9 +232,9 @@ def missing_items(device: Device) -> list[str]:
     if device.confidence in ("estimated", "unknown"):
         missing.append("confidence")
     if device.type.is_physical:
-        if not device.serial_number:
+        if not device.serial_number and not device.serial_number_reason:
             missing.append("serial_number")
-        if device.purchase_date_precision == "unknown":
+        if device.purchase_date_precision == "unknown" and not device.purchase_date_unavailable:
             missing.append("purchase_date")
     return missing
 

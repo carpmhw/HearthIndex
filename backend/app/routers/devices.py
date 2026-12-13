@@ -142,6 +142,7 @@ def apply_device_input(db: Session, device: Device, body: DeviceIn) -> None:
         body.power_supply,
         body.power_source_id,
     )
+    device_service.validate_unavailable_data(body)
     data = body.model_dump()
     # 輸入欄位叫 icon_override 以區分「實際顯示的 icon」，存入模型的 icon 欄
     data["icon"] = data.pop("icon_override")

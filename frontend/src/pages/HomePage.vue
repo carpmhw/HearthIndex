@@ -79,7 +79,7 @@ const TODO_META: Record<TodoKey, { title: string; link: string | null; empty: st
   anomalies: { title: 'IP 異常', link: null, empty: '所有已觀測的設備都使用保留 IP。' },
   discovered: { title: '待確認設備', link: '/discovered', empty: '沒有未登記的設備。' },
   upcoming: { title: '未來 60 天到期', link: '/renewals', empty: '近期沒有需要處理的到期事項。' },
-  pending: { title: '待補資料', link: '/devices/pending', empty: '所有設備的資料都已補齊。' },
+  pending: { title: '待補資料', link: '/devices/pending', empty: '目前沒有待補資料。' },
 }
 const todoOrder = computed(() => {
   const isEmpty = (key: TodoKey) => sources[key].data?.length === 0

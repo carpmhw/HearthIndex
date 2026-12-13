@@ -30,6 +30,8 @@ frontend/
   e2e/                 Playwright（檔名編號決定執行順序）
   icons/icon.svg       網站圖示唯一來源
 openspec/              規格（specs/）與變更（changes/、changes/archive/）
+guide/                 使用者說明（README 只放摘要並連到這裡）
+UPGRADING.md           不相容升級的轉換規則與備份回退步驟
 ```
 
 ## 常用指令
@@ -67,6 +69,7 @@ docker compose up -d --build      # 預設埠 8470
 4. `corepack pnpm test` 與 `corepack pnpm build && corepack pnpm e2e` 全數通過
 5. 改到 Dockerfile、依賴或前端建置：`docker compose -p hearthtest build`，測完用 `docker compose -p hearthtest down -v` 清掉測試 volume
 6. 改到畫面：用 Playwright 截圖檢查桌面與 **360px** 寬度（不可水平溢出），以及**深色模式**
+7. 遷移會轉換或刪除既有資料、或移除 API 欄位：在 `UPGRADING.md` 新增一節，寫明轉換規則與降版限制
 
 ## 後端約定
 
@@ -113,7 +116,7 @@ docker compose up -d --build      # 預設埠 8470
 2. 實作時逐項完成並勾選 tasks。封存前執行 `openspec validate <name> --strict`，將 `<name>` 換成變更名稱。
 3. 驗證通過後，把 delta 同步進 `openspec/specs/<capability>/spec.md`，再封存到 `openspec/changes/archive/YYYY-MM-DD-<name>/`。
 
-> 目前 `.gitignore` 排除了 `openspec/` 與 `docs/`，規格與封存只存在本機。
+> 目前 `.gitignore` 排除了 `openspec/` 與 `docs/`，規格與封存只存在本機；要進版本控制的使用者文件放 `guide/`，不要放 `docs/`。
 
 ## 部署須知
 

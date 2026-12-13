@@ -93,10 +93,12 @@ class Device(Base):
     icon: Mapped[str | None] = mapped_column(String(32))
     model: Mapped[str | None] = mapped_column(String(128))
     serial_number: Mapped[str | None] = mapped_column(String(128))
+    serial_number_reason: Mapped[str | None] = mapped_column(String(16))
     location: Mapped[str | None] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(16), default="active")
     purchase_date: Mapped[date | None] = mapped_column(Date)
     purchase_date_precision: Mapped[str] = mapped_column(String(8), default="unknown")
+    purchase_date_unavailable: Mapped[bool] = mapped_column(default=False, server_default=false())
     purchase_source: Mapped[str | None] = mapped_column(String(128))
     price: Mapped[float | None]
     warranty_expires_on: Mapped[date | None] = mapped_column(Date)
@@ -359,8 +361,7 @@ class NotificationLog(Base):
 # ── 第三期：服務、Nginx、Cloudflare Tunnel、設定快照與附件 ──
 
 
-# 服務：公開網址與反向代理不在此存欄位，由 Tunnel 公開網址與 Nginx 站台反查，避免雙向資料不同步。
-# 只有「直接開 Port」的服務才手動填公開網址。
+# 服務：存取網址、對外範圍與反向代理都不在此存欄位，由存取路徑與 Nginx Location 推導，避免雙向資料不同步。
 class Service(Base):
     __tablename__ = "services"
 
@@ -369,8 +370,6 @@ class Service(Base):
     host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
     port: Mapped[int | None]
     deploy_method: Mapped[str] = mapped_column(String(16), default="docker")
-    exposure: Mapped[str] = mapped_column(String(16), default="none")
-    direct_public_url: Mapped[str | None] = mapped_column(String(255))
     backup_method: Mapped[str | None] = mapped_column(String(255))
     monitor_url: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
@@ -378,7 +377,7 @@ class Service(Base):
     host: Mapped[Device] = relationship()
 
 
-# Nginx 反向代理站台；同一主機上 server_name + 監聽 Port 唯一。
+# Nginx 反向代理站台；同一主機上 server_name + 監聽 Port 唯一。代理目標由零至多條 Location 記錄。
 class NginxSite(Base):
     __tablename__ = "nginx_sites"
     __table_args__ = (UniqueConstraint("host_device_id", "server_name", "listen_port"),)
@@ -386,59 +385,145 @@ class NginxSite(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
     server_name: Mapped[str] = mapped_column(String(255))
-    upstream_service_id: Mapped[int | None] = mapped_column(
-        ForeignKey("services.id", ondelete="RESTRICT")
-    )
     listen_port: Mapped[int] = mapped_column(default=80)
     ssl_source: Mapped[str] = mapped_column(String(24), default="none")
     config_path: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
 
     host: Mapped[Device] = relationship()
-    upstream: Mapped[Service | None] = relationship()
+    locations: Mapped[list["NginxLocation"]] = relationship(
+        back_populates="site",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="NginxLocation.path",
+    )
 
 
-# Cloudflare Tunnel；只記錄憑證「存放在哪裡」，絕不保存憑證本身。
+# 站台的前綴 Location 規則：路徑在站內唯一，保留大小寫與尾斜線；upstream 位址與服務至少填一項。
+# 只記錄明確的前綴，不解析設定快照，也不模擬正規表示式或 rewrite。
+class NginxLocation(Base):
+    __tablename__ = "nginx_locations"
+    __table_args__ = (UniqueConstraint("site_id", "path"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("nginx_sites.id", ondelete="CASCADE"))
+    path: Mapped[str] = mapped_column(String(255))
+    upstream: Mapped[str | None] = mapped_column(String(255))
+    service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    notes: Mapped[str | None] = mapped_column(Text)
+    # 使用者選擇保留原值的 IP 差異指紋（JSON 陣列）；主機配置再變或恢復一致時自然失效
+    address_holds: Mapped[str | None] = mapped_column(Text)
+
+    site: Mapped[NginxSite] = relationship(back_populates="locations")
+    service: Mapped[Service | None] = relationship()
+
+
+# Cloudflare Tunnel 通道設定；部署（哪台主機跑 cloudflared、怎麼安裝）記在 Connector，一條通道可多台備援。
+# 不保存任何憑證，也不記錄憑證存放位置。
 class Tunnel(Base):
     __tablename__ = "tunnels"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128))
     tunnel_uuid: Mapped[str | None] = mapped_column(String(36), unique=True)
-    config_method: Mapped[str] = mapped_column(String(16), default="config_yml")
-    host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
-    install_method: Mapped[str] = mapped_column(String(16), default="docker")
+    config_method: Mapped[str] = mapped_column(String(16), default="dashboard")
     created_on: Mapped[date | None] = mapped_column(Date)
-    credentials_location: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
 
-    host: Mapped[Device] = relationship()
-    hostnames: Mapped[list["TunnelHostname"]] = relationship(
+    connectors: Mapped[list["TunnelConnector"]] = relationship(
         back_populates="tunnel",
         cascade="all, delete-orphan",
         passive_deletes=True,
-        order_by="TunnelHostname.hostname",
+        order_by="TunnelConnector.id",
     )
 
 
-# Tunnel 的公開網址（主機名稱全域唯一）；可經由 Nginx 站台再到服務。
-class TunnelHostname(Base):
-    __tablename__ = "tunnel_hostnames"
+# 通道的一個 cloudflared 部署：執行設備刪除受限（RESTRICT），通道刪除時一併刪除（CASCADE）。
+# 設定檔路徑只適用本機 config.yml 管理的通道。
+class TunnelConnector(Base):
+    __tablename__ = "tunnel_connectors"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     tunnel_id: Mapped[int] = mapped_column(ForeignKey("tunnels.id", ondelete="CASCADE"))
-    hostname: Mapped[str] = mapped_column(String(255), unique=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    install_method: Mapped[str] = mapped_column(String(16), default="docker")
+    config_path: Mapped[str | None] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    tunnel: Mapped[Tunnel] = relationship(back_populates="connectors")
+    device: Mapped[Device] = relationship()
+
+
+# 存取網址：一個可點擊的入口（協定＋正規化主機＋有效 Port＋路徑），組合唯一；路徑區分大小寫並保留尾斜線。
+# 主機為小寫網域或標準形式 IP（IPv6 不含方括號），Port 一律存有效值（預設 80／443）。
+class AccessEndpoint(Base):
+    __tablename__ = "access_endpoints"
+    __table_args__ = (UniqueConstraint("scheme", "host", "port", "path"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    scheme: Mapped[str] = mapped_column(String(5))
+    host: Mapped[str] = mapped_column(String(255))
+    port: Mapped[int]
+    path: Mapped[str] = mapped_column(String(255), default="/")
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    routes: Mapped[list["AccessRoute"]] = relationship(
+        back_populates="endpoint",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="AccessRoute.id",
+    )
+
+
+# 網址在某個網路（內網／外網）的一條連線路徑。方式決定可用的關聯：
+# 直接連線＝服務及／或內部位址；Nginx＝站台；Tunnel＝通道＋內部位址＋選填服務；Tunnel + Nginx＝通道＋內部位址＋站台。
+# 經站台時服務由 Location 推導，不另存。指向服務、站台、通道的外鍵皆 RESTRICT，避免刪除共用目標。
+class AccessRoute(Base):
+    __tablename__ = "access_routes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    endpoint_id: Mapped[int] = mapped_column(ForeignKey("access_endpoints.id", ondelete="CASCADE"))
+    scope: Mapped[str] = mapped_column(String(8))
+    method: Mapped[str] = mapped_column(String(16))
+    # 網域才有 DNS 代管、Cloudflare Proxy 與 Access；IP 網址三者皆為空
+    dns_provider: Mapped[str | None] = mapped_column(String(16))
+    cf_proxy: Mapped[str | None] = mapped_column(String(8))
+    access_protected: Mapped[bool] = mapped_column(default=False)
+    internal_address: Mapped[str | None] = mapped_column(String(255))
     service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
     nginx_site_id: Mapped[int | None] = mapped_column(
         ForeignKey("nginx_sites.id", ondelete="RESTRICT")
     )
-    internal_address: Mapped[str] = mapped_column(String(255))
-    access_protected: Mapped[bool] = mapped_column(default=False)
+    tunnel_id: Mapped[int | None] = mapped_column(ForeignKey("tunnels.id", ondelete="RESTRICT"))
     notes: Mapped[str | None] = mapped_column(Text)
+    # 使用者選擇保留原值的 IP 差異指紋（JSON 陣列）；主機配置再變或恢復一致時自然失效
+    address_holds: Mapped[str | None] = mapped_column(Text)
 
-    tunnel: Mapped[Tunnel] = relationship(back_populates="hostnames")
+    endpoint: Mapped[AccessEndpoint] = relationship(back_populates="routes")
     service: Mapped[Service | None] = relationship()
     nginx_site: Mapped[NginxSite | None] = relationship()
+    tunnel: Mapped[Tunnel | None] = relationship()
+
+
+# 升級時無法唯一判斷的舊入口（缺網址的對外宣告、手選服務與 Location 衝突、網址無法解析）。
+# 保留來源、原值與參照供核對；不計入服務摘要，但參照仍以 RESTRICT 阻擋刪除，核對後轉為有效路徑並刪除本筆。
+class AccessReview(Base):
+    __tablename__ = "access_reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))
+    source_id: Mapped[int]
+    reason: Mapped[str] = mapped_column(String(32))
+    original: Mapped[str] = mapped_column(Text)
+    service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    nginx_site_id: Mapped[int | None] = mapped_column(
+        ForeignKey("nginx_sites.id", ondelete="RESTRICT")
+    )
+    tunnel_id: Mapped[int | None] = mapped_column(ForeignKey("tunnels.id", ondelete="RESTRICT"))
+
+    service: Mapped[Service | None] = relationship()
+    nginx_site: Mapped[NginxSite | None] = relationship()
+    tunnel: Mapped[Tunnel | None] = relationship()
 
 
 # Nginx 站台與 Tunnel 共用的設定快照；每次內容改變新增一筆，created_at 即修改時間。

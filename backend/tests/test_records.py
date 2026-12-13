@@ -5,8 +5,6 @@ import pytest
 from app.services.secrets_guard import find_secret
 from tests.helpers import make_device, make_interface
 
-TUNNEL_UUID = "c1744f8b-faa1-48a4-9e5c-02ac921467fa"
-
 
 def _service(client, host_id, name="Homepage", **fields):
     response = client.post(
@@ -23,15 +21,17 @@ def _site(client, host_id, server_name="home.example.com", **fields):
     return response.json()
 
 
-def _tunnel(client, host_id, name="home", **fields):
-    response = client.post("/api/tunnels", json={"name": name, "host_device_id": host_id, **fields})
+def _location(client, site_id, path, **fields):
+    response = client.post(f"/api/nginx-sites/{site_id}/locations", json={"path": path, **fields})
     assert response.status_code == 201, response.text
     return response.json()
 
 
-def _hostname(client, tunnel_id, hostname, **fields):
-    body = {"hostname": hostname, "internal_address": "http://localhost:3001", **fields}
-    return client.post(f"/api/tunnels/{tunnel_id}/hostnames", json=body)
+def _tunnel(client, host_id, name="home", **fields):
+    body = {"name": name, "connectors": [{"device_id": host_id}], **fields}
+    response = client.post("/api/tunnels", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()
 
 
 @pytest.fixture
@@ -100,35 +100,11 @@ def test_service_validation(client):
         client.post("/api/services", json={**base, "monitor_url": "kuma/status/1"}).status_code
         == 422
     )
-    tunnel_with_url = {**base, "exposure": "tunnel", "direct_public_url": "https://x.example.com"}
-    assert client.post("/api/services", json=tunnel_with_url).status_code == 422
-    direct = {**base, "exposure": "direct_port", "direct_public_url": "https://x.example.com:8443"}
-    assert client.post("/api/services", json=direct).status_code == 201
-
-
-def test_public_url_and_reverse_proxy_are_derived(client, stack):
-    homepage = stack["homepage"]
-    assert homepage["missing_tunnel_hostname"] is True
-    site = _site(client, stack["nas"]["id"], upstream_service_id=homepage["id"])
-    tunnel = _tunnel(client, stack["mini"]["id"])
-    _hostname(client, tunnel["id"], "home.example.com", service_id=homepage["id"])
-    out = client.get(f"/api/services/{homepage['id']}").json()
-    assert [u["hostname"] for u in out["public_urls"]] == ["home.example.com"]
-    assert out["public_urls"][0]["tunnel_name"] == "home"
-    assert [p["id"] for p in out["reverse_proxies"]] == [site["id"]]
-    assert out["missing_tunnel_hostname"] is False
-    found = client.get("/api/services", params={"q": "home.example"}).json()
-    assert [s["name"] for s in found] == ["Homepage"]
-    filtered = client.get("/api/services", params={"exposure": "tunnel"}).json()
-    assert [s["name"] for s in filtered] == ["Homepage"]
-
-
-def test_service_referenced_by_hostname_cannot_be_deleted(client, stack):
-    tunnel = _tunnel(client, stack["mini"]["id"])
-    _hostname(client, tunnel["id"], "status.example.com", service_id=stack["homepage"]["id"])
-    response = client.delete(f"/api/services/{stack['homepage']['id']}")
-    assert response.status_code == 409
-    assert "status.example.com" in response.json()["detail"]["message"]
+    # 手動對外方式與直接公開網址已移除：舊欄位不被接受也不會輸出
+    legacy = {**base, "exposure": "direct_port", "direct_public_url": "https://x.example.com:8443"}
+    created = client.post("/api/services", json=legacy).json()
+    assert not {"exposure", "direct_public_url", "public_urls"} & created.keys()
+    assert created["access"] == {"scope": "none", "methods": [], "entries": []}
 
 
 def test_device_hosting_service_cannot_be_deleted(client, stack):
@@ -178,58 +154,7 @@ def test_snapshot_with_private_key_rejected(client, stack):
     assert client.get(f"/api/nginx-sites/{site['id']}/snapshots").json() == []
 
 
-def test_site_used_by_hostname_cannot_be_deleted(client, stack):
-    site = _site(client, stack["nas"]["id"])
-    tunnel = _tunnel(client, stack["mini"]["id"])
-    _hostname(client, tunnel["id"], "home.example.com", nginx_site_id=site["id"])
-    assert client.delete(f"/api/nginx-sites/{site['id']}").status_code == 409
-
-
 # ── Tunnel ──
-
-
-def test_tunnel_uuid_validation_and_uniqueness(client, stack):
-    host = stack["mini"]["id"]
-    bad = client.post(
-        "/api/tunnels", json={"name": "x", "host_device_id": host, "tunnel_uuid": "abc123"}
-    )
-    assert bad.status_code == 422
-    _tunnel(client, host, tunnel_uuid=TUNNEL_UUID.upper())
-    dup = client.post(
-        "/api/tunnels", json={"name": "y", "host_device_id": host, "tunnel_uuid": TUNNEL_UUID}
-    )
-    assert dup.status_code == 409
-
-
-def test_tunnel_credentials_json_rejected_but_path_allowed(client, stack):
-    tunnel = _tunnel(
-        client, stack["mini"]["id"], credentials_location="1Password / cloudflared home"
-    )
-    url = f"/api/tunnels/{tunnel['id']}/snapshots"
-    bad = client.post(url, json={"content": '{"AccountTag":"a","TunnelSecret":"b"}'})
-    assert bad.status_code == 422
-    assert "憑證存放位置" in bad.json()["detail"]["message"]
-    ok = client.post(
-        url, json={"content": "tunnel: home\ncredentials-file: /etc/cloudflared/a.json"}
-    )
-    assert ok.status_code == 200
-    field = client.put(
-        f"/api/tunnels/{tunnel['id']}",
-        json={"name": "home", "host_device_id": stack["mini"]["id"], "notes": "TunnelSecret: abc"},
-    )
-    assert field.status_code == 422
-
-
-def test_hostname_unique_and_format(client, stack):
-    a = _tunnel(client, stack["mini"]["id"], name="a")
-    b = _tunnel(client, stack["mini"]["id"], name="b")
-    assert (
-        _hostname(client, a["id"], "Status.Example.com").json()["hostname"] == "status.example.com"
-    )
-    assert _hostname(client, b["id"], "status.example.com").status_code == 409
-    assert _hostname(client, b["id"], "https://x.example.com/path").status_code == 422
-    missing = client.post(f"/api/tunnels/{a['id']}/hostnames", json={"hostname": "y.example.com"})
-    assert missing.status_code == 422
 
 
 def test_suggest_nginx_site_from_internal_address(client, stack):
@@ -246,37 +171,3 @@ def test_suggest_nginx_site_from_internal_address(client, stack):
         "/api/nginx-suggestions", params={"address": "http://192.168.50.10:8080"}
     ).json()
     assert other == []
-
-
-def test_full_exposure_path(client, stack):
-    site = _site(client, stack["nas"]["id"], upstream_service_id=stack["homepage"]["id"])
-    tunnel = _tunnel(client, stack["mini"]["id"])
-    record = _hostname(
-        client,
-        tunnel["id"],
-        "home.example.com",
-        nginx_site_id=site["id"],
-        internal_address="http://192.168.50.10:80",
-    ).json()
-    path = client.get(f"/api/tunnel-hostnames/{record['id']}/path").json()
-    assert [p["label"] for p in path] == [
-        "home.example.com",
-        "home",
-        "Nginx home.example.com",
-        "Homepage",
-        "VM-1",
-        "Proxmox-1",
-    ]
-    assert path[-1]["link"] == f"/devices/{stack['proxmox']['id']}"
-
-
-def test_delete_tunnel_cascades_hostnames_and_snapshots(client, stack):
-    tunnel = _tunnel(client, stack["mini"]["id"])
-    for name in ["a.example.com", "b.example.com", "c.example.com"]:
-        _hostname(client, tunnel["id"], name)
-    client.post(f"/api/tunnels/{tunnel['id']}/snapshots", json={"content": "tunnel: home"})
-    assert len(client.get(f"/api/tunnels/{tunnel['id']}").json()["hostnames"]) == 3
-    assert client.delete(f"/api/tunnels/{tunnel['id']}").status_code == 204
-    assert client.get(f"/api/tunnels/{tunnel['id']}").status_code == 404
-    again = _tunnel(client, stack["mini"]["id"], name="home2")
-    assert _hostname(client, again["id"], "a.example.com").status_code == 201

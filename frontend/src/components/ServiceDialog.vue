@@ -2,11 +2,11 @@
 import { NButton, NForm, NFormItem, NInput, NInputNumber, NModal, NRadioButton, NRadioGroup, NSelect } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
-import { DEPLOY_LABELS, EXPOSURE_LABELS, toOptions } from '../utils/format'
+import { DEPLOY_LABELS, toOptions } from '../utils/format'
 
 type Service = Schemas['ServiceOut']
 
-// 新增或編輯服務；公開網址只有「直接開 Port」時才可手動填，Tunnel 的公開網址由 Tunnel 紀錄帶入。
+// 新增或編輯服務；對外範圍與存取網址不在這裡填，改由存取網址的路徑推導。
 const props = defineProps<{ service: Service | null; devices: Schemas['DeviceOut'][] }>()
 const show = defineModel<boolean>('show', { required: true })
 const emit = defineEmits<{ saved: [Service] }>()
@@ -17,8 +17,6 @@ const state = ref({
   host_device_id: null as number | null,
   port: null as number | null,
   deploy_method: 'docker' as Service['deploy_method'],
-  exposure: 'none' as Service['exposure'],
-  direct_public_url: '',
   backup_method: '',
   monitor_url: '',
   notes: '',
@@ -34,8 +32,6 @@ watch(show, (open) => {
     host_device_id: s?.host.id ?? null,
     port: s?.port ?? null,
     deploy_method: s?.deploy_method ?? 'docker',
-    exposure: s?.exposure ?? 'none',
-    direct_public_url: s?.direct_public_url ?? '',
     backup_method: s?.backup_method ?? '',
     monitor_url: s?.monitor_url ?? '',
     notes: s?.notes ?? '',
@@ -49,7 +45,7 @@ function feedback(field: string) {
   return state.value.error?.field === field ? state.value.error.message : undefined
 }
 
-// 儲存；空白網址送 null，讓後端不做網址格式驗證。
+// 儲存；空白監控網址送 null，讓後端不做網址格式驗證。
 async function save() {
   state.value.error = null
   const body = {
@@ -57,8 +53,6 @@ async function save() {
     host_device_id: state.value.host_device_id as number,
     port: state.value.port,
     deploy_method: state.value.deploy_method,
-    exposure: state.value.exposure,
-    direct_public_url: state.value.exposure === 'direct_port' && state.value.direct_public_url.trim() ? state.value.direct_public_url.trim() : null,
     backup_method: state.value.backup_method,
     monitor_url: state.value.monitor_url.trim() || null,
     notes: state.value.notes,
@@ -70,7 +64,7 @@ async function save() {
       : await unwrap(api.POST('/api/services', { body }))
   } catch (e) {
     if (!(e instanceof ApiError)) throw e
-    state.value.error = { field: e.field, message: e.field === 'monitor_url' || e.field === 'direct_public_url' ? '網址需以 http:// 或 https:// 開頭' : e.message }
+    state.value.error = { field: e.field, message: e.field === 'monitor_url' ? '網址需以 http:// 或 https:// 開頭' : e.message }
     return
   }
   show.value = false
@@ -98,15 +92,7 @@ async function save() {
             <NRadioButton v-for="o in toOptions(DEPLOY_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
           </NRadioGroup>
         </NFormItem>
-        <NFormItem label="對外方式">
-          <NRadioGroup v-model:value="state.exposure">
-            <NRadioButton v-for="o in toOptions(EXPOSURE_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
-          </NRadioGroup>
-        </NFormItem>
-        <NFormItem v-if="state.exposure === 'direct_port'" label="公開網址" :feedback="feedback('direct_public_url')" :validation-status="feedback('direct_public_url') ? 'error' : undefined">
-          <NInput v-model:value="state.direct_public_url" placeholder="https://..." />
-        </NFormItem>
-        <p v-else-if="state.exposure === 'tunnel'" class="muted hint">公開網址會由 Cloudflare Tunnel 紀錄自動帶入。</p>
+        <p class="muted hint">存取網址與對外範圍改在「存取網址」登記，儲存後可在服務頁新增或採用內網建議。</p>
         <NFormItem label="監控網址（Uptime Kuma）" :feedback="feedback('monitor_url')" :validation-status="feedback('monitor_url') ? 'error' : undefined">
           <NInput v-model:value="state.monitor_url" placeholder="https://status.example.com/..." />
         </NFormItem>

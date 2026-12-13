@@ -46,33 +46,34 @@ test('Nginx 站台存兩版設定並看到差異', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('第 1 行疑似含有私鑰')
 })
 
-test('登記完整對外路徑：公開網址 → Tunnel → Nginx → 服務 → VM → Proxmox', async ({ page }) => {
+test('登記完整存取路徑：存取網址 → Tunnel → Nginx → Location → 服務 → VM → Proxmox', async ({ page }) => {
   const proxmox = await apiPost(page, '/api/devices', { name: 'Proxmox-1', type_id: await typeId(page, 'Proxmox 主機') })
   const vm = await apiPost(page, '/api/devices', { name: 'VM-1', type_id: await typeId(page, '虛擬機'), installed_in_id: proxmox.id })
-  const homepage = await apiPost(page, '/api/services', { name: 'Homepage', host_device_id: vm.id, port: 3000, exposure: 'tunnel' })
+  const homepage = await apiPost(page, '/api/services', { name: 'Homepage', host_device_id: vm.id, port: 3000 })
   const sites = (await (await page.request.get('/api/nginx-sites')).json()) as { id: number; server_name: string; host: { name: string } }[]
   const site = sites.find((s) => s.host.name === 'NAS-2')!
-  const nas = (await (await page.request.get(`/api/nginx-sites/${site.id}`)).json()) as { host: { id: number } }
-  await page.request.put(`/api/nginx-sites/${site.id}`, {
-    data: { host_device_id: nas.host.id, server_name: 'home.example.com', listen_port: 80, upstream_service_id: homepage.id },
-  })
+  // 根路徑 `/` 綁定 Homepage；採用站台建議時只依根路徑帶入服務
+  await apiPost(page, `/api/nginx-sites/${site.id}/locations`, { path: '/', service_id: homepage.id })
 
   await page.goto('/tunnels')
   await page.getByRole('button', { name: '新增 Tunnel' }).click()
   await page.fill('input[name=tunnel-name]', 'home')
-  await pick(page, page.getByTestId('tunnel-host').locator('.n-base-selection'), 'Proxmox-1（Proxmox 主機）')
+  await pick(page, page.getByTestId('connector-device-0').locator('.n-base-selection'), 'Proxmox-1（Proxmox 主機）')
   await page.getByRole('button', { name: '儲存 Tunnel' }).click()
   await expect(page.getByRole('heading', { name: 'home', exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: '新增公開網址' }).click()
-  await page.fill('input[name=hostname]', 'home.example.com')
-  await page.fill('input[name=internal-address]', 'http://192.168.50.11:80')
+  // 從 Tunnel 頁新增：帶入目前的通道，改成 Tunnel + Nginx 並依內部位址採用站台建議
+  await page.getByRole('button', { name: '新增存取網址' }).click()
+  await page.fill('input[name=access-url]', 'https://home.example.com')
+  await page.getByRole('dialog').getByText('Tunnel + Nginx').click()
+  await expect(page.getByTestId('route-tunnel')).toContainText('home')
+  await page.fill('input[name=route-internal-address]', 'http://192.168.50.11:80')
   await page.getByTestId('site-suggestion').getByRole('button', { name: '經由 home.example.com:80' }).click()
-  await expect(page.getByTestId('hostname-service')).toContainText('Homepage')
-  await page.getByRole('button', { name: '儲存公開網址' }).click()
+  await expect(page.getByTestId('route-site')).toContainText('home.example.com:80')
+  await page.getByRole('button', { name: '儲存', exact: true }).click()
 
   const path = page.getByTestId('exposure-path')
-  await expect(path.locator('li')).toHaveText(['home.example.com', 'home', 'Nginx home.example.com', 'Homepage', 'VM-1', 'Proxmox-1'])
+  await expect(path.locator('li')).toHaveText(['https://home.example.com/', 'home', 'Nginx home.example.com', '/', 'Homepage', 'VM-1', 'Proxmox-1'])
   await path.getByRole('link', { name: 'Proxmox-1' }).click()
   await page.getByRole('tablist', { name: '設備資料分類' }).getByRole('tab', { name: '服務' }).click()
   await expect(page.getByTestId('section-services')).toContainText('Homepage')

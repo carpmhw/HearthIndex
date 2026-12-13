@@ -13,7 +13,7 @@ test.beforeAll(async ({ browser }) => {
   const services = (await (await page.request.get(`/api/services?q=${encodeURIComponent(NO_PORT_SERVICE)}`)).json()) as unknown[]
   if (services.length === 0) {
     const host = await deviceId(page, 'UI-感測器-03')
-    await apiPost(page, '/api/services', { name: NO_PORT_SERVICE, host_device_id: host, deploy_method: 'docker', exposure: 'none' })
+    await apiPost(page, '/api/services', { name: NO_PORT_SERVICE, host_device_id: host, deploy_method: 'docker' })
   }
   await page.close()
 })
@@ -187,7 +187,7 @@ test.describe('可存取名稱與錯誤關聯', () => {
     await page.goto('/services')
     const search = page.getByRole('textbox', { name: '搜尋服務' })
     await search.focus()
-    for (const label of ['執行主機', '部署方式', '對外方式']) {
+    for (const label of ['執行主機', '部署方式', '存取範圍', '連線方式']) {
       await page.keyboard.press('Tab')
       await expect.poll(() => focusedName(page)).toBe(label)
     }
@@ -260,7 +260,7 @@ test.describe('手機觸控區', () => {
       ['IP', async (p) => { const n = await nicRow(p); const li = n.locator('.ips li').first(); return [li.getByRole('button', { name: '編輯' }), li.getByRole('button', { name: '刪除' })] }],
       ['設備類型', async (p) => { await p.goto('/device-types'); const li = p.locator('.types li').first(); return [li.locator('.type-link'), li.getByRole('button', { name: '刪除' })] }],
       ['到期項目', async (p) => { await p.goto('/renewals'); const li = p.getByTestId('renewal-list').locator('li').first(); return [li.locator('button.name'), li.getByRole('button', { name: '刪除' })] }],
-      ['公開網址', async (p) => { await p.goto(`/tunnels/${await firstId(p, '/api/tunnels')}`); const li = p.getByTestId('hostname-list').locator('li').first(); return [li.getByRole('button', { name: '編輯' }), li.getByRole('button', { name: '刪除' })] }],
+      ['存取路徑', async (p) => { await p.goto(`/access/${await firstId(p, '/api/access-endpoints')}`); const li = p.getByTestId('route-list').locator('> li').first(); return [li.getByRole('button', { name: /^編輯/ }), li.getByRole('button', { name: /^刪除/ })] }],
     ]
     for (const [label, get] of pairs) {
       const [edit, del] = await get(page)
@@ -425,14 +425,13 @@ test.describe('缺值與空狀態', () => {
     await expect(page.locator('section', { hasText: '反向代理' })).toContainText('尚無相關紀錄')
   })
 
-  test('設定：沒有版本時顯示「尚無設定版本」，未指定 upstream 為「未設定」', async ({ page }) => {
+  test('設定：沒有版本時顯示「尚無設定版本」，沒有 Location 規則時顯示「尚無規則」', async ({ page }) => {
     const host = await deviceId(page, 'UI-感測器-03')
     const existing = (await (await page.request.get('/api/nginx-sites')).json()) as { id: number; server_name: string }[]
     const site = existing.find((s) => s.server_name === 'ui-empty.example.com') ?? (await apiPost(page, '/api/nginx-sites', { server_name: 'ui-empty.example.com', listen_port: 80, host_device_id: host }))
     await page.goto(`/nginx-sites/${site.id}`)
     await expect(page.locator('main')).toContainText('尚無設定版本')
-    const fact = (label: string) => page.locator('.facts div', { has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd')
-    await expect(fact('upstream 服務')).toHaveText('未設定')
+    await expect(page.locator('section', { hasText: 'Location 規則' })).toContainText('尚無規則')
   })
 
   test('服務清單區分載入中、讀取失敗、無紀錄與篩選無結果，可修改條件恢復', async ({ page }) => {

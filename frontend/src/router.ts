@@ -33,6 +33,8 @@ export const router = createRouter({
         { path: 'services/:id(\\d+)', component: () => import('./pages/ServiceDetailPage.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '服務詳細' } },
         { path: 'nginx-sites', component: () => import('./pages/NginxSitesPage.vue'), meta: { title: 'Nginx 站台' } },
         { path: 'nginx-sites/:id(\\d+)', component: () => import('./pages/NginxSiteDetailPage.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: 'Nginx 站台詳細' } },
+        { path: 'access', component: () => import('./pages/AccessEndpointsPage.vue'), meta: { title: '存取網址' } },
+        { path: 'access/:id(\\d+)', component: () => import('./pages/AccessEndpointDetailPage.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '存取網址詳細' } },
         { path: 'tunnels', component: () => import('./pages/TunnelsPage.vue'), meta: { title: 'Cloudflare Tunnel' } },
         { path: 'tunnels/:id(\\d+)', component: () => import('./pages/TunnelDetailPage.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: 'Tunnel 詳細' } },
         { path: 'ip-overview', component: () => import('./pages/IpOverviewPage.vue'), meta: { title: 'IP 總覽' } },

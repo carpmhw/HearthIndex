@@ -1,3 +1,5 @@
+import pytest
+
 from tests.helpers import make_device, type_id
 
 
@@ -233,6 +235,80 @@ def test_retired_hidden_by_default(client):
 
 def _pending(client):
     return {d["name"]: d["missing"] for d in client.get("/api/devices/pending").json()}
+
+
+@pytest.mark.parametrize("reason", ["none", "unavailable"])
+def test_unavailable_roundtrip(client, reason):
+    device = make_device(
+        client, "舊 NAS", "NAS", serial_number_reason=reason, purchase_date_unavailable=True
+    )
+    url = f"/api/devices/{device['id']}"
+    saved = client.get(url).json()
+    assert saved["serial_number_reason"] == reason
+    assert saved["purchase_date_unavailable"] is True
+    assert saved["serial_number"] is saved["purchase_date"] is None
+    body = {
+        "name": "舊 NAS",
+        "type_id": type_id(client, "NAS"),
+        "serial_number": "ABC123",
+        "purchase_date_precision": "year",
+        "purchase_date": "2019-03-05",
+        "serial_number_reason": None,
+        "purchase_date_unavailable": False,
+    }
+    assert client.put(url, json=body).status_code == 200
+    saved = client.get(url).json()
+    assert saved["serial_number_reason"] is None
+    assert saved["purchase_date_unavailable"] is False
+    assert saved["serial_number"] == "ABC123"
+    assert saved["purchase_date"] == "2019-01-01"
+
+
+def test_invalid_serial_number_reason(client):
+    body = {"name": "舊設備", "type_id": type_id(client, "IoT"), "serial_number_reason": "invalid"}
+    response = client.post("/api/devices", json=body)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "serial_number_reason"]
+
+
+@pytest.mark.parametrize(
+    "fields,field",
+    [
+        ({"serial_number_reason": "none", "serial_number": "ABC"}, "serial_number_reason"),
+        (
+            {"purchase_date_unavailable": True, "purchase_date": "2019-01-01"},
+            "purchase_date_unavailable",
+        ),
+        (
+            {"purchase_date_unavailable": True, "purchase_date_precision": "year"},
+            "purchase_date_unavailable",
+        ),
+    ],
+)
+def test_unavailable_conflict(client, fields, field):
+    device = make_device(client, "原名")
+    url = f"/api/devices/{device['id']}"
+    response = client.put(url, json={"name": "修改", "type_id": type_id(client, "IoT"), **fields})
+    assert response.status_code == 422
+    assert response.json()["detail"]["field"] == field
+    assert client.get(url).json()["name"] == "原名"
+
+
+def test_pending_unavailable(client):
+    device = make_device(client, "舊 NAS", "NAS", confidence="confirmed")
+    url = f"/api/devices/{device['id']}"
+    body = {"name": "舊 NAS", "type_id": type_id(client, "NAS"), "confidence": "confirmed"}
+    for changes, expected in [
+        ({"purchase_date_unavailable": True}, ["serial_number"]),
+        ({"serial_number_reason": "none"}, []),
+        ({"confidence": "estimated"}, ["confidence"]),
+        ({"confidence": "unknown"}, ["confidence"]),
+        ({"confidence": "confirmed", "purchase_date_unavailable": False}, ["purchase_date"]),
+    ]:
+        body.update(changes)
+        assert client.put(url, json=body).status_code == 200
+        assert client.get(url).json()["missing"] == expected
+        assert _pending(client) == ({"舊 NAS": expected} if expected else {})
 
 
 def test_pending_lists_missing_serial(client):

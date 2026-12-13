@@ -62,6 +62,7 @@ const openGroups = reactive<Record<GroupKey, boolean>>({ purchase: false, attrib
 // 後端錯誤欄位所在的可收合分組；其他欄位在預設展開的分組內
 const FIELD_GROUPS: Record<string, GroupKey> = {
   purchase_date_precision: 'purchase',
+  purchase_date_unavailable: 'purchase',
   purchase_date: 'purchase',
   purchase_source: 'purchase',
   price: 'purchase',
@@ -91,10 +92,12 @@ const form = reactive({
   power_source_id: null as number | null,
   model: '',
   serial_number: '',
+  serial_number_reason: null as DeviceIn['serial_number_reason'],
   location: '',
   status: 'active' as DeviceIn['status'],
   purchase_date: null as number | null,
   purchase_date_precision: 'unknown' as NonNullable<DeviceIn['purchase_date_precision']>,
+  purchase_date_unavailable: false,
   purchase_source: '',
   price: null as number | null,
   warranty_expires_on: null as number | null,
@@ -142,10 +145,12 @@ async function loadDevice(id: number) {
     power_source_id: d.power_source?.id ?? null,
     model: d.model ?? '',
     serial_number: d.serial_number ?? '',
+    serial_number_reason: d.serial_number_reason,
     location: d.location ?? '',
     status: d.status,
     purchase_date: isoDateToTimestamp(d.purchase_date),
     purchase_date_precision: d.purchase_date_precision,
+    purchase_date_unavailable: d.purchase_date_unavailable,
     purchase_source: d.purchase_source ?? '',
     price: d.price,
     warranty_expires_on: isoDateToTimestamp(d.warranty_expires_on),
@@ -213,7 +218,7 @@ function payload(): DeviceIn {
     type_id: form.type_id as number,
     power_supply: hasOwnPower.value ? form.power_supply : 'unknown',
     power_source_id: hasOwnPower.value && form.power_supply === 'ups' ? form.power_source_id : null,
-    purchase_date: timestampToIsoDate(form.purchase_date),
+    purchase_date: form.purchase_date_precision === 'unknown' ? null : timestampToIsoDate(form.purchase_date),
     warranty_expires_on: timestampToIsoDate(form.warranty_expires_on),
   }
 }
@@ -291,7 +296,21 @@ async function save(thenNext = false) {
               <NInput v-model:value="form.model" :input-props="{ name: 'model' }" />
             </NFormItem>
             <NFormItem label="序號">
-              <NInput v-model:value="form.serial_number" :input-props="{ name: 'serial_number' }" />
+              <NInput v-model:value="form.serial_number" :disabled="!!form.serial_number_reason" :input-props="{ name: 'serial_number' }" />
+            </NFormItem>
+            <NFormItem label="序號狀態" :feedback="feedback('serial_number_reason')" :validation-status="status('serial_number_reason')">
+              <div class="picker">
+                <NRadioGroup
+                  :value="form.serial_number_reason ?? ''"
+                  :disabled="!!form.serial_number.trim()"
+                  @update:value="(v: '' | 'unavailable' | 'none') => (form.serial_number_reason = v || null)"
+                >
+                  <NRadioButton value="" label="填寫或留空" />
+                  <NRadioButton value="unavailable" label="無法確認" />
+                  <NRadioButton value="none" label="無序號" />
+                </NRadioGroup>
+                <span v-if="form.serial_number_reason" class="muted">只停止序號提醒，資料可信度需另行確認。</span>
+              </div>
             </NFormItem>
           </div>
           <div class="icon-row">
@@ -329,10 +348,20 @@ async function save(thenNext = false) {
 
         <FormGroup id="fg-purchase" title="購買與保固" :collapsible="isMobile" :open="openGroups.purchase" @toggle="openGroups.purchase = !openGroups.purchase">
           <div class="grid">
-            <NFormItem label="購買日精確度">
-              <NRadioGroup v-model:value="form.purchase_date_precision">
-                <NRadioButton v-for="o in toOptions(PRECISION_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
-              </NRadioGroup>
+            <NFormItem label="購買日精確度" :feedback="feedback('purchase_date_unavailable')" :validation-status="status('purchase_date_unavailable')">
+              <div class="picker">
+                <NRadioGroup v-model:value="form.purchase_date_precision" :disabled="form.purchase_date_unavailable">
+                  <NRadioButton v-for="o in toOptions(PRECISION_LABELS)" :key="o.value" :value="o.value" :label="o.label" />
+                </NRadioGroup>
+                <NCheckbox
+                  v-model:checked="form.purchase_date_unavailable"
+                  :disabled="form.purchase_date_precision !== 'unknown'"
+                  :aria-disabled="form.purchase_date_precision !== 'unknown'"
+                >
+                  購買日無法確認
+                </NCheckbox>
+                <span v-if="form.purchase_date_unavailable" class="muted">只停止提醒這一項，資料可信度需另行確認。</span>
+              </div>
             </NFormItem>
             <NFormItem v-if="form.purchase_date_precision !== 'unknown'" label="購買日" :feedback="feedback('purchase_date')" :validation-status="status('purchase_date')">
               <NDatePicker v-model:value="form.purchase_date" :type="pickerType" clearable class="full" />

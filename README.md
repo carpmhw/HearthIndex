@@ -13,7 +13,7 @@
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[功能](#功能) • [快速開始](#快速開始) • [使用說明](#使用說明) • [架構](#架構) • [開發](#開發)
+[功能](#功能) • [快速開始](#快速開始) • [使用說明](#使用說明) • [升級須知](UPGRADING.md) • [架構](#架構) • [開發](#開發)
 
 </div>
 
@@ -35,10 +35,11 @@ HearthIndex 取代原本分散在好幾個分頁的 Excel：設備、網卡與 M
 - 在線／離線狀態，以及保留 IP 未生效的「IP 異常」
 - 保固、UPS 電池、網域、VPS、憑證、訂閱的到期提醒，透過 Telegram 推播，支援靜音時段
 
-**服務與對外路徑**
-- 服務、Nginx 站台、Cloudflare Tunnel 紀錄，可貼上設定內容並保留每次修改的版本
-- 從公開網址一路追到實體主機：公開網址 → Tunnel → Nginx → 服務 → VM → Proxmox
-- 自動產生的關聯圖：主機架構、對外路徑、供電、網段配置、實體接線
+**服務與存取路徑**
+- 服務、Nginx 站台（多條 Location）、Cloudflare Tunnel（多台 Connector）紀錄，可貼上設定內容並保留每次修改的版本
+- 存取網址集中管理內網與外網入口，同一網址可有多條路徑（Split DNS），服務的對外範圍由路徑推導
+- 從存取網址一路追到實體主機：網址 → Tunnel → Nginx → Location → 服務 → VM → Proxmox
+- 自動產生的關聯圖：主機架構、存取路徑、供電、網段配置、實體接線
 
 **資料進出**
 - 匯入既有 Excel（先預覽、標示衝突，確認後才寫入）
@@ -71,6 +72,9 @@ HEARTHINDEX_TELEGRAM_CHAT_ID=123456789
 ```bash
 docker compose up -d --build
 ```
+
+> [!WARNING]
+> 從舊版升級前請先看 [UPGRADING.md](UPGRADING.md)：部分版本會轉換或刪除既有資料且無法完整降版，需先備份資料目錄並保留舊映像。
 
 開啟 `http://<主機 IP>:8470`，系統會先進入「建立管理員」頁面。輸入帳號與至少 12 個字元的密碼即可開始使用。系統只有這一個帳號，建立後此頁面永久關閉；登入閒置 7 天後需要重新登入。
 
@@ -143,22 +147,17 @@ Telegram 憑證只從環境變數讀取，不會寫入資料庫，也不會出�
 - 靜音時段內的通知延後到結束後送出；發送失敗會以 1、2、4、8、16 分鐘間隔重試。
 - 「通知」頁可以發送測試通知並查看發送紀錄。
 
-### 服務、Nginx 與 Cloudflare Tunnel
+### 服務、反向代理與存取網址
 
-服務、Nginx 站台與 Tunnel 都是手動紀錄。輸入公開網址的內部位址時，系統會建議經由哪個 Nginx 站台，並串出到實體主機的完整路徑；設備詳細頁與「關聯圖」也會顯示這些關係。
+服務、Nginx 站台、Cloudflare Tunnel 與存取網址都是手動紀錄，不會連到 Nginx 或 Cloudflare。
 
-Tunnel 與 Nginx 的設定內容可以貼上存檔，每次修改保留一個版本並可檢視差異，但系統**不保存任何機密**。存檔前會檢查並拒絕：
+- **Nginx 站台**以多條 Location 規則（`/`、`/api/`…）記錄各路徑轉到哪個服務或位址。
+- **Cloudflare Tunnel** 記錄通道設定，跑 cloudflared 的主機記為 Connector，可多台備援。
+- **存取網址**集中管理內網與外網入口；同一網址可依網路記錄多條路徑（直接連線、Nginx、Tunnel、Tunnel + Nginx），服務的對外範圍與連線方式由路徑推導，不需手填。
+- 設備換 IP 後，**IP 位址核對**會列出仍寫著舊 IP 的紀錄，可更新本機紀錄或保留原值。
+- Tunnel 與 Nginx 的設定內容可貼上存檔並保留修改版本，存檔前會擋下私鑰、Tunnel 憑證與 token 等機密。
 
-- 私鑰區塊（`-----BEGIN ... PRIVATE KEY-----`）
-- Tunnel 憑證 JSON 中的 `TunnelSecret`
-- `cloudflared ... --token <token>` 或 `TUNNEL_TOKEN=<token>`
-- 以 `eyJ` 開頭的長 token 字串
-- 明文的 `Authorization "Basic ..."` 標頭
-
-只引用憑證檔路徑是允許的，例如 `credentials-file: /etc/cloudflared/<id>.json`。
-
-> [!TIP]
-> Token 與 credentials JSON 請放在密碼管理器，並在 Tunnel 的「憑證存放位置」欄位記下存放在哪個項目，例如「1Password / cloudflared home」。這項檢查只為避免手滑，貼上前仍請自行確認。
+詳細說明與「主頁與 API 分路徑／分網域」「Split DNS」範例見 [guide/access.md](guide/access.md)。
 
 ### 備份
 
@@ -214,7 +213,7 @@ corepack pnpm dev        # http://127.0.0.1:5173，/api 轉給後端
 | `corepack pnpm gen:api` | 後端 API 變更後，重新產生 `src/api/schema.d.ts` |
 | `corepack pnpm gen:icons` | 修改 `icons/icon.svg` 後，重新產生 `public/` 下的 favicon 與主畫面 PNG（產出檔需一併提交） |
 
-資料庫結構以 Alembic 管理，應用程式啟動時會自動套用尚未執行的遷移。
+資料庫結構以 Alembic 管理，應用程式啟動時會自動套用尚未執行的遷移。API 文件（OpenAPI）在 `/api/docs`。
 
 ### 測試
 

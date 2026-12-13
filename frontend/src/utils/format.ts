@@ -123,10 +123,42 @@ export function formatDateTime(value: string | null | undefined): string {
 
 export const DEPLOY_LABELS: Record<string, string> = { docker: 'Docker', system: '系統服務' }
 
-export const EXPOSURE_LABELS: Record<string, string> = {
-  none: '不對外',
-  tunnel: 'Cloudflare Tunnel',
-  direct_port: '直接開 Port',
+// 服務存取摘要：由已確認的存取路徑推導；「未設定」不代表不對外
+export const ACCESS_SCOPE_LABELS: Record<string, string> = {
+  none: '未設定存取網址',
+  internal: '僅內網',
+  external: '僅外網',
+  both: '內外網皆可',
+}
+
+// 服務清單的範圍篩選：「外網可達」包含僅外網與內外網皆可
+export const SCOPE_FILTER_LABELS: Record<string, string> = {
+  unset: '未設定',
+  internal: '內網可達',
+  external: '外網可達',
+  both: '內外網皆可',
+}
+
+// 連線方式篩選：「經 Nginx」「經 Tunnel」都包含 Tunnel + Nginx
+export const VIA_LABELS: Record<string, string> = { direct: '直接連線', nginx: '經 Nginx', tunnel: '經 Tunnel' }
+
+export const ROUTE_SCOPE_LABELS: Record<string, string> = { internal: '內網', external: '外網' }
+
+export const ROUTE_METHOD_LABELS: Record<string, string> = {
+  direct: '直接連線',
+  nginx: 'Nginx',
+  tunnel: 'Tunnel',
+  tunnel_nginx: 'Tunnel + Nginx',
+}
+
+export const DNS_LABELS: Record<string, string> = { cloudflare: 'Cloudflare', internal: '內部 DNS', other: '其他', unknown: '不詳' }
+
+export const PROXY_LABELS: Record<string, string> = { proxied: '橘雲（Proxy）', dns_only: '灰雲（僅 DNS）' }
+
+export const REVIEW_REASON_LABELS: Record<string, string> = {
+  conflict: '手選服務與 Nginx 規則不一致',
+  missing_url: '宣告對外但沒有網址',
+  unparsable: '網址無法解析',
 }
 
 export const SSL_LABELS: Record<string, string> = {
@@ -137,7 +169,7 @@ export const SSL_LABELS: Record<string, string> = {
   other: '其他',
 }
 
-export const TUNNEL_CONFIG_LABELS: Record<string, string> = { dashboard: '後台', config_yml: 'config.yml' }
+export const TUNNEL_CONFIG_LABELS: Record<string, string> = { dashboard: 'Cloudflare Dashboard', config_yml: '本機 config.yml' }
 
 export const ADDRESS_STATUS_LABELS: Record<string, string> = {
   anomaly: '異常',
