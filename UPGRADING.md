@@ -1,0 +1,64 @@
+# 升級須知
+
+HearthIndex 啟動時會自動套用資料庫遷移。下列版本會轉換或刪除既有資料，**無法完整降版**；升級前請先照「[備份與回退](#備份與回退)」備份資料目錄並保留舊映像。
+
+從較舊的版本一次升到最新版時，下列轉換會依序全部套用。
+
+## Nginx Location 規則
+
+站台的單一「upstream 服務」改為多條 Location 規則（API 移除 `upstream_service_id`／`upstream`，改用 `locations` 與 `/api/nginx-sites/{id}/locations`、`/api/nginx-locations/{id}`）。
+
+- 原本設定了 upstream 服務的站台，轉成一條只有服務、沒有位址的 `/` 規則；沒有 upstream 的站台維持沒有規則。
+- 站台 id、公開網址的參照與設定版本都不變。
+- 降版只能還原 `/` 規則的服務，其他路徑與位址會遺失。
+
+## Cloudflare Tunnel Connector
+
+Tunnel 的執行主機與安裝方式改記在多台 Connector（API 移除 `host_device_id`、`install_method`、`credentials_location`，改用 `connectors`）。
+
+- 每條通道原本的執行主機與安裝方式，轉成第一台 Connector；通道 id、網址、備註與設定版本都保留。
+- 設定方式的預設值改為 Cloudflare Dashboard，既有通道的設定方式不變。
+- **「憑證存放位置」欄位直接刪除**，不會搬到備註或其他欄位。若仍需要這些紀錄，請在升級前另外抄下。
+- 降版只能還原第一台 Connector 的主機，憑證存放位置無法還原。
+
+## 存取網址
+
+Tunnel 的公開網址與服務手填的「對外方式／直接公開網址」，轉成獨立的存取網址與路徑；舊的公開網址表與服務欄位移除（API 移除 `/api/tunnels/{id}/hostnames`、`/api/tunnel-hostnames/*`，服務移除 `exposure`、`direct_public_url`、`public_urls`、`missing_tunnel_hostname`，改用 `access` 摘要與 `/api/access-*`）。
+
+- 每個 Tunnel 公開網址成為 `https://<主機名稱>/` 的外網路徑，保留通道、經由的 Nginx 站台、手選的服務、內部位址、Access 保護與備註；DNS 代管記為「不詳」。
+- 服務的直接公開網址成為外網直接連線；與 Tunnel 公開網址等價的網址合併成同一個入口，各自保留路徑。
+- 原本「不對外」且沒有任何網址的服務，升級後顯示「未設定存取網址」。
+- 無法唯一判斷的舊紀錄不會被猜測，而是列為**待確認紀錄**（存取網址頁上方），保留原值與參照，核對後再轉成路徑，或捨棄：
+  - 公開網址手選的服務，與經由站台的根路徑 `/` 規則指向不同服務（衝突）。
+  - 主機名稱或直接公開網址無法成為網址（例如萬用字元、含帳密或查詢字串）。
+  - 宣告「直接開 Port」卻沒有網址，或宣告「經 Tunnel」卻沒有任何公開網址指向它。
+- 待確認紀錄不計入服務的存取摘要，但被它參照的服務、站台與 Tunnel 不能刪除。
+- 內網路徑、非根路徑與多條路徑無法以舊結構表示，降版會遺失。
+
+IP 位址核對的「保留原值」紀錄是之後才新增的可空欄位，升級時不會改動任何既有位址。
+
+## 備份與回退
+
+所有資料都在容器的 `/data`（資料庫與附件）。以下指令用 `--volumes-from` 直接取用容器掛載的 volume，不必知道 Compose 加上的 volume 名稱前綴。
+
+升級：
+
+```bash
+docker compose stop hearthindex
+# 備份整個資料目錄（資料庫與附件）
+docker run --rm --volumes-from hearthindex -v "$PWD":/backup alpine \
+  tar czf /backup/hearthindex-before-upgrade.tgz -C /data .
+# 重建會覆蓋 hearthindex:latest，先替目前的映像另加標籤以便回退
+docker tag hearthindex:latest hearthindex:before-upgrade
+docker compose up -d --build
+```
+
+回退時不要只換回舊映像，資料庫已經轉換過。請停止容器、把備份還原回 volume，再以升級前的映像啟動：
+
+```bash
+docker compose stop hearthindex
+docker run --rm --volumes-from hearthindex -v "$PWD":/backup alpine \
+  sh -c 'rm -rf /data/* && tar xzf /backup/hearthindex-before-upgrade.tgz -C /data'
+docker tag hearthindex:before-upgrade hearthindex:latest
+docker compose up -d --no-build
+```
