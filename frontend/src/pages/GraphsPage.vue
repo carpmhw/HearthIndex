@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { NRadioButton, NRadioGroup, NSkeleton, NSwitch } from 'naive-ui'
+import { NButton, NRadioButton, NRadioGroup, NSkeleton, NSwitch } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../api/client'
+import GraphExportDialog from '../components/GraphExportDialog.vue'
 import GraphView from '../components/GraphView.vue'
 import { useIsMobile } from '../composables/useIsMobile'
 import { flattenGraph } from '../utils/graphTree'
@@ -18,6 +19,21 @@ const includeDependencies = ref(false)
 const isMobile = useIsMobile()
 // 手機可把節點圖切成階層清單；兩者用同一份圖資料
 const display = ref<'graph' | 'list'>('graph')
+// 匯出圖片：GraphView 提供目前視野；網段配置以畫面上可見的分區為「可見區域」
+const exporting = ref(false)
+const graphView = ref<InstanceType<typeof GraphView> | null>(null)
+const zonePanel = ref<HTMLElement | null>(null)
+function currentViewport() {
+  return display.value === 'list' && isMobile.value ? null : (graphView.value?.viewport() ?? null)
+}
+function visibleZones(): Set<string> {
+  const keys = new Set<string>()
+  for (const el of zonePanel.value?.querySelectorAll<HTMLElement>('[data-zone-key]') ?? []) {
+    const box = el.getBoundingClientRect()
+    if (box.bottom > 0 && box.top < window.innerHeight) keys.add(el.dataset.zoneKey!)
+  }
+  return keys
+}
 // 聚焦的節點；換圖種時清除，切換顯示已淘汰時由 GraphView 判斷目標是否還在
 const focus = ref<string | null>(null)
 
@@ -98,6 +114,7 @@ const zoneGroups = computed(() => {
           <NRadioButton v-for="k in KINDS" :key="k.value" :value="k.value" :label="k.label" />
         </NRadioGroup>
       </div>
+      <NButton size="small" :disabled="!graph" @click="exporting = true">匯出圖片</NButton>
       <label v-if="current.value === 'exposure'" class="toggle"><NSwitch v-model:value="includeDependencies" size="small" aria-label="顯示服務依賴" />顯示服務依賴</label>
       <label v-if="current.value !== 'zones' && current.value !== 'dependencies'" class="toggle"><NSwitch v-model:value="includeRetired" size="small" aria-label="顯示已淘汰／已轉出" />顯示已淘汰／已轉出</label>
     </div>
@@ -108,10 +125,11 @@ const zoneGroups = computed(() => {
 
     <NSkeleton v-if="!graph" height="420px" />
     <template v-else-if="current.value === 'zones'">
+      <div ref="zonePanel" class="stack">
       <section v-for="[network, zones] in zoneGroups" :key="network" class="panel">
         <h2 class="section-title">{{ network }}</h2>
         <ul class="bars" data-testid="zone-bars">
-          <li v-for="z in zones" :key="z.link">
+          <li v-for="z in zones" :key="z.link" :data-zone-key="z.link">
             <RouterLink :to="z.link" class="bar-link">
               <span class="bar-label">{{ z.label }}</span>
               <span class="bar" role="img" :aria-label="`已配置 ${z.used}，共 ${z.total}`"><span :style="{ width: `${z.total ? (z.used / z.total) * 100 : 0}%` }" /></span>
@@ -121,6 +139,7 @@ const zoneGroups = computed(() => {
         </ul>
       </section>
       <p v-if="zoneGroups.length === 0" class="panel muted">尚未設定任何分區。</p>
+      </div>
     </template>
     <template v-else>
       <NRadioGroup v-if="isMobile" v-model:value="display" size="small" class="display-toggle">
@@ -138,7 +157,7 @@ const zoneGroups = computed(() => {
           <span v-if="row.isRef" class="muted small">（見上方）</span>
         </li>
       </ul>
-      <GraphView v-else v-model:focus="focus" :nodes="graph.nodes" :edges="graph.edges" />
+      <GraphView v-else ref="graphView" v-model:focus="focus" :nodes="graph.nodes" :edges="graph.edges" />
       <section v-if="graph.unwired.length" class="panel" aria-labelledby="unwired-title">
         <h2 id="unwired-title" class="section-title">未接線紀錄</h2>
         <p class="muted small">這些設備有網卡，但還沒填「連接到」。</p>
@@ -147,6 +166,18 @@ const zoneGroups = computed(() => {
         </div>
       </section>
     </template>
+    <GraphExportDialog
+      v-if="graph"
+      v-model:show="exporting"
+      :graph-name="current.label"
+      :nodes="current.value === 'zones' ? undefined : graph.nodes"
+      :edges="current.value === 'zones' ? undefined : graph.edges"
+      :zones="current.value === 'zones' ? zoneGroups.map(([network, zones]) => ({ network, zones: zones.map((z) => ({ key: z.link, label: z.label, used: z.used, total: z.total })) })) : undefined"
+      :visible-zones="visibleZones"
+      :viewport="currentViewport"
+      :focus="focus"
+      :kind-labels="KIND_LABELS"
+    />
   </div>
 </template>
 

@@ -60,6 +60,15 @@ function readableView() {
 }
 
 // VueFlow 依節點組合重建時會再次觸發，因此換圖也回到自動模式
+// 匯出「目前視野」用：畫布平移縮放與可見尺寸；畫布尚未就緒時回傳 null。只讀取，不改變視野
+function viewport() {
+  if (!flow || !container.value) return null
+  const { x, y, zoom } = flow.getViewport()
+  return { x, y, zoom, width: container.value.clientWidth, height: container.value.clientHeight }
+}
+
+defineExpose({ viewport })
+
 function onPaneReady(instance: VueFlowStore) {
   flow = instance
   mode = 'auto'
