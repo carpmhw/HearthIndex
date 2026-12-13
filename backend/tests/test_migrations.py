@@ -753,3 +753,65 @@ def test_upgrade_adds_unspecified_network_mode_and_keeps_ports(tmp_path):
     assert networks == []
     assert ports == [(5, 1, 8080, 8080)]
     assert fk_violations == []
+
+
+BUILTIN_DEPENDENCY_KINDS = [
+    ("proxy", "代理轉發"),
+    ("shared_network", "共用網路"),
+    ("gateway", "網路閘道"),
+    ("api", "API 呼叫"),
+    ("auth", "身分驗證"),
+    ("database", "資料庫"),
+    ("cache", "快取"),
+    ("data_query", "資料查詢"),
+    ("message_queue", "訊息佇列"),
+    ("metrics_scrape", "監控採集"),
+    ("health_check", "健康檢查"),
+    ("notification", "通知發送"),
+    ("other", "其他"),
+]
+
+
+def test_fresh_database_seeds_dependency_kinds(anon_client):
+    with anon_client.app.state.engine.connect() as conn:
+        kinds = conn.execute(
+            text("SELECT code, name FROM dependency_kinds ORDER BY sort_order")
+        ).all()
+    assert [tuple(k) for k in kinds] == BUILTIN_DEPENDENCY_KINDS
+
+
+def test_upgrade_adds_dependency_tables_without_generating_relations(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0016")
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "VM-1", "type": "虛擬機", "supply": "unknown", "source": None},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO services (id, name, host_device_id, deploy_method, notes) VALUES "
+                "(1, 'gluetun', 1, 'docker', NULL), (2, 'qBittorrent', 1, 'docker', '依賴 gluetun')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO service_networks (service_id, mode, target_service_id) VALUES (2, 'service', 1)"
+            )
+        )
+        command.upgrade(config, "head")
+        kinds = conn.execute(text("SELECT code FROM dependency_kinds ORDER BY sort_order")).all()
+        relations = conn.execute(text("SELECT * FROM service_dependencies")).all()
+        networks = conn.execute(
+            text("SELECT service_id, target_service_id FROM service_networks")
+        ).all()
+        fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+    engine.dispose()
+    assert [k[0] for k in kinds] == [code for code, _ in BUILTIN_DEPENDENCY_KINDS]
+    # 不從備註或網路設定生成手填關聯；既有共用網路照舊
+    assert relations == []
+    assert networks == [(2, 1)]
+    assert fk_violations == []

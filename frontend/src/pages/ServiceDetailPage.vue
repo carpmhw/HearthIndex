@@ -5,6 +5,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AccessRouteDialog from '../components/AccessRouteDialog.vue'
+import DependencyDialog from '../components/DependencyDialog.vue'
 import ServiceDialog from '../components/ServiceDialog.vue'
 import { serviceListSession } from '../serviceListSession'
 import { ACCESS_SCOPE_LABELS, APP_PROTOCOL_LABELS, DEPLOY_LABELS, NETWORK_MODE_LABELS, networkSyntax, DNS_LABELS, PROXY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS, portLabel, portText } from '../utils/format'
@@ -23,6 +24,22 @@ const missing = ref(false)
 const position = computed(() => serviceListSession.neighbors(props.id))
 
 const accessDialog = ref(false)
+// 服務關聯對話框；target 為 null 表示新增
+const dependencyDialog = ref({ show: false, target: null as Schemas['DependencyOut'] | null })
+
+// 刪除一筆手填關聯；共用網路的唯讀項目沒有刪除按鈕
+function removeDependency(relation: Schemas['DependencyOut']) {
+  dialog.warning({
+    title: '刪除服務關聯',
+    content: `確定刪除「${relation.source.name} → ${relation.target.name}（${relation.kind.name}）」？`,
+    positiveText: '刪除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await unwrap(api.DELETE('/api/service-dependencies/{dependency_id}', { params: { path: { dependency_id: relation.id as number } } }))
+      await load()
+    },
+  })
+}
 // 內網直接連線建議（主機有 IP 且服務有 HTTP／HTTPS 主機埠時才有）；略過只在本次檢視隱藏，不寫入任何資料
 type Suggestion = Schemas['AccessSuggestion']
 const suggestions = ref<Suggestion[]>([])
@@ -282,6 +299,38 @@ function remove() {
         </div>
       </section>
 
+      <section class="panel" aria-labelledby="dependency-title">
+        <div class="section-head">
+          <h2 id="dependency-title" class="section-title">服務關聯</h2>
+          <NButton size="small" @click="dependencyDialog = { show: true, target: null }">新增關聯</NButton>
+        </div>
+        <div v-for="side in (['uses', 'used_by'] as const)" :key="side" class="relations" :data-testid="`dependencies-${side}`">
+          <h3 class="sub-title">{{ side === 'uses' ? '使用的服務' : '使用此服務的服務' }}</h3>
+          <p v-if="!service[side].length" class="muted small">尚無相關紀錄。</p>
+          <ul v-else class="plain">
+            <li v-for="r in service[side]" :key="r.id ?? `network-${r.source.id}-${r.target.id}`" data-testid="dependency">
+              <NTag size="small" :bordered="false">{{ r.kind.name }}</NTag>
+              <template v-for="other in [side === 'uses' ? r.target : r.source]" :key="other.id">
+                <RouterLink :to="`/services/${other.id}`">{{ other.name }}</RouterLink>
+                <span class="muted">（{{ other.host.name }}）</span>
+              </template>
+              <span v-if="r.target_port">{{ portLabel(r.target_port) }}</span>
+              <code v-if="r.path" class="location-path">{{ r.path }}</code>
+              <span v-if="r.notes" class="muted small">{{ r.notes }}</span>
+              <template v-if="r.readonly">
+                <span class="muted small">由 Docker 網路模式帶入</span>
+                <NButton v-if="side === 'uses'" size="tiny" quaternary @click="editing = true">修改網路模式</NButton>
+                <RouterLink v-else :to="`/services/${r.source.id}`" class="small">到 {{ r.source.name }} 修改</RouterLink>
+              </template>
+              <span v-else class="relation-actions">
+                <NButton size="tiny" quaternary :aria-label="`編輯關聯 ${r.source.name} → ${r.target.name}`" @click="dependencyDialog = { show: true, target: r }">編輯</NButton>
+                <NButton size="tiny" quaternary type="error" :aria-label="`刪除關聯 ${r.source.name} → ${r.target.name}`" @click="removeDependency(r)">刪除</NButton>
+              </span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
       <section class="panel" aria-labelledby="proxy-title">
         <h2 id="proxy-title" class="section-title">反向代理</h2>
         <p v-if="!service.reverse_proxies.length" class="muted">尚無相關紀錄。</p>
@@ -295,6 +344,7 @@ function remove() {
       </section>
 
       <ServiceDialog v-model:show="editing" :service="service" :devices="devices" @saved="load" />
+      <DependencyDialog v-model:show="dependencyDialog.show" :service="service" :relation="dependencyDialog.target" @saved="load" />
       <AccessRouteDialog v-model:show="accessDialog" :preset="{ method: 'direct', service_id: service.id }" @saved="load" />
     </template>
   </div>
@@ -445,6 +495,11 @@ function remove() {
 .syntax {
   font-size: var(--text-aux);
   overflow-wrap: anywhere;
+}
+
+.relation-actions {
+  display: inline-flex;
+  gap: 2px;
 }
 
 .sub-title {

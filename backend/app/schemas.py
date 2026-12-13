@@ -46,6 +46,11 @@ class Ref(BaseModel):
     name: str
 
 
+# 服務參照附帶所在主機；同名服務（例如兩台主機各一個 cAdvisor）靠主機區分
+class ServiceRef(Ref):
+    host: Ref
+
+
 Transport = Literal["tcp", "udp", "unspecified"]
 AppProtocol = Literal["http", "https", "ssh", "dns", "other", "unspecified"]
 

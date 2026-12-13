@@ -891,6 +891,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dependency-kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Kinds */
+        get: operations["list_kinds_api_dependency_kinds_get"];
+        put?: never;
+        /** Create Kind */
+        post: operations["create_kind_api_dependency_kinds_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dependency-kinds/{kind_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Kind */
+        put: operations["update_kind_api_dependency_kinds__kind_id__put"];
+        post?: never;
+        /** Delete Kind */
+        delete: operations["delete_kind_api_dependency_kinds__kind_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/service-dependencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Dependency */
+        post: operations["create_dependency_api_service_dependencies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/service-dependencies/{dependency_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Dependency */
+        put: operations["update_dependency_api_service_dependencies__dependency_id__put"];
+        post?: never;
+        /** Delete Dependency */
+        delete: operations["delete_dependency_api_service_dependencies__dependency_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/nginx-sites": {
         parameters: {
             query?: never;
@@ -1577,6 +1648,36 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** DependencyIn */
+        DependencyIn: {
+            /** Source Service Id */
+            source_service_id: number;
+            /** Target Service Id */
+            target_service_id: number;
+            /** Kind Id */
+            kind_id: number;
+            /** Target Port Id */
+            target_port_id?: number | null;
+            /** Path */
+            path?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** DependencyOut */
+        DependencyOut: {
+            /** Id */
+            id: number | null;
+            kind: components["schemas"]["KindRef"];
+            source: components["schemas"]["ServiceRef"];
+            target: components["schemas"]["ServiceRef"];
+            target_port: components["schemas"]["ServicePortOut"] | null;
+            /** Path */
+            path: string | null;
+            /** Notes */
+            notes: string | null;
+            /** Readonly */
+            readonly: boolean;
+        };
         /** DeviceChild */
         DeviceChild: {
             /** Id */
@@ -2211,12 +2312,16 @@ export interface components {
             network_mode: ("bridge" | "host" | "custom" | "service" | "container" | "none") | null;
             /** Network Name */
             network_name: string | null;
-            network_target: components["schemas"]["NetworkTarget"] | null;
+            network_target: components["schemas"]["ServiceRef"] | null;
             publisher: components["schemas"]["Ref"] | null;
             /** Network Users */
             network_users: components["schemas"]["Ref"][];
             /** Published Ports */
             published_ports: components["schemas"]["PublishedPort"][];
+            /** Uses */
+            uses: components["schemas"]["DependencyOut"][];
+            /** Used By */
+            used_by: components["schemas"]["DependencyOut"][];
             /** Backup Method */
             backup_method: string | null;
             /** Monitor Url */
@@ -2483,6 +2588,33 @@ export interface components {
              */
             field: "url" | "internal_address" | "upstream";
         };
+        /** KindIn */
+        KindIn: {
+            /** Name */
+            name: string;
+        };
+        /** KindOut */
+        KindOut: {
+            /** Id */
+            id: number;
+            /** Code */
+            code: string | null;
+            /** Name */
+            name: string;
+            /** Builtin */
+            builtin: boolean;
+            /** Usage */
+            usage: number;
+        };
+        /** KindRef */
+        KindRef: {
+            /** Id */
+            id: number;
+            /** Code */
+            code: string | null;
+            /** Name */
+            name: string;
+        };
         /** LocationIn */
         LocationIn: {
             /** Path */
@@ -2567,14 +2699,6 @@ export interface components {
             addresses: components["schemas"]["AddressOut"][];
             /** Zones */
             zones: components["schemas"]["ZoneStats"][];
-        };
-        /** NetworkTarget */
-        NetworkTarget: {
-            /** Id */
-            id: number;
-            /** Name */
-            name: string;
-            host: components["schemas"]["Ref"];
         };
         /** NginxSiteIn */
         NginxSiteIn: {
@@ -3069,12 +3193,16 @@ export interface components {
             network_mode: ("bridge" | "host" | "custom" | "service" | "container" | "none") | null;
             /** Network Name */
             network_name: string | null;
-            network_target: components["schemas"]["NetworkTarget"] | null;
+            network_target: components["schemas"]["ServiceRef"] | null;
             publisher: components["schemas"]["Ref"] | null;
             /** Network Users */
             network_users: components["schemas"]["Ref"][];
             /** Published Ports */
             published_ports: components["schemas"]["PublishedPort"][];
+            /** Uses */
+            uses: components["schemas"]["DependencyOut"][];
+            /** Used By */
+            used_by: components["schemas"]["DependencyOut"][];
             /** Backup Method */
             backup_method: string | null;
             /** Monitor Url */
@@ -3134,6 +3262,14 @@ export interface components {
             app_protocol: "http" | "https" | "ssh" | "dns" | "other" | "unspecified";
             /** Notes */
             notes: string | null;
+        };
+        /** ServiceRef */
+        ServiceRef: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            host: components["schemas"]["Ref"];
         };
         /** SiteSuggestion */
         SiteSuggestion: {
@@ -5432,6 +5568,220 @@ export interface operations {
                         [key: string]: unknown;
                     };
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_kinds_api_dependency_kinds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KindOut"][];
+                };
+            };
+        };
+    };
+    create_kind_api_dependency_kinds_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KindIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KindOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_kind_api_dependency_kinds__kind_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KindIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KindOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_kind_api_dependency_kinds__kind_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_dependency_api_service_dependencies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DependencyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DependencyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_dependency_api_service_dependencies__dependency_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dependency_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DependencyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DependencyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_dependency_api_service_dependencies__dependency_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dependency_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

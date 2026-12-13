@@ -9,6 +9,7 @@ import {
   ContrastOutline,
   CubeOutline,
   DownloadOutline,
+  GitCompareOutline,
   GitNetworkOutline,
   GridOutline,
   HardwareChipOutline,
@@ -72,6 +73,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { to: '/notifications', label: '通知', icon: NotificationsOutline },
       { to: '/device-types', label: '設備類型', icon: PricetagsOutline },
+      { to: '/dependency-kinds', label: '關聯類型', icon: GitCompareOutline },
       { to: '/import', label: '匯入 Excel', icon: CloudUploadOutline },
       { to: '/export', label: '匯出備份', icon: DownloadOutline },
     ],

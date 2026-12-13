@@ -409,6 +409,39 @@ class ServiceNetwork(Base):
     target: Mapped[Service | None] = relationship(foreign_keys=[target_service_id])
 
 
+# 服務關聯的類型：內建類型有穩定代碼（code），由資料遷移建立，畫面與邏輯只依代碼判斷；
+# 自訂類型沒有代碼，行為固定為一般依賴。名稱可改、唯一，以 id 引用，不用名稱推斷權限或行為。
+class DependencyKind(Base):
+    __tablename__ = "dependency_kinds"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str | None] = mapped_column(String(32), unique=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+
+# 服務之間的有向使用關係（來源使用目標），例如 Prometheus 採集 cAdvisor、Gluetun 作為出站閘道。
+# 不是入口：不影響存取摘要、網路模式或埠發布。來源、目標、類型與目標埠都以 RESTRICT 保護，需先解除關聯才能刪除。
+# 「來源＋目標＋類型＋目標埠＋路徑」相同即重複（空值視為相同），由寫入端檢查；備註不參與比較。
+class ServiceDependency(Base):
+    __tablename__ = "service_dependencies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    target_service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    kind_id: Mapped[int] = mapped_column(ForeignKey("dependency_kinds.id", ondelete="RESTRICT"))
+    target_port_id: Mapped[int | None] = mapped_column(
+        ForeignKey("service_ports.id", ondelete="RESTRICT")
+    )
+    path: Mapped[str | None] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    source: Mapped[Service] = relationship(foreign_keys=[source_service_id])
+    target: Mapped[Service] = relationship(foreign_keys=[target_service_id])
+    kind: Mapped[DependencyKind] = relationship()
+    target_port: Mapped["ServicePort | None"] = relationship()
+
+
 # 服務的一個連接埠或 Docker 映射：主機埠與容器埠至少一個；傳輸與應用協定預設「未指定」，不依號碼猜測。
 # 同服務內「主機埠＋傳輸協定」唯一，純容器埠以「容器埠＋傳輸協定」去重，由寫入端檢查（見 routers/services.py）。
 # 隨服務刪除（CASCADE）；被存取路徑或 Location 指定時以 RESTRICT 阻擋刪除。

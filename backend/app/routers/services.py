@@ -26,11 +26,18 @@ from app.schemas import (
     OptionalText,
     Ref,
     ServicePortOut,
+    ServiceRef,
     Transport,
     port_out,
 )
 
 NetworkMode = Literal["bridge", "host", "custom", "service", "container", "none"]
+from app.routers.dependencies import (
+    DependencyOut,
+    dependency_conflicts,
+    dependency_lists,
+    port_dependency_conflicts,
+)
 from app.services import networking
 from app.services.access import (
     Target,
@@ -125,11 +132,6 @@ class ServiceAccess(BaseModel):
     entries: list[AccessEntry]
 
 
-class NetworkTarget(Ref):
-    # 共用對象所在主機；同名容器容易選錯，一併顯示
-    host: Ref
-
-
 # 經此服務發布的其他服務映射（共用此服務的網路時，主機埠由這一端發布）
 class PublishedPort(BaseModel):
     service: Ref
@@ -144,12 +146,15 @@ class ServiceOut(BaseModel):
     deploy_method: DeployMethod
     network_mode: NetworkMode | None
     network_name: str | None
-    network_target: NetworkTarget | None
+    network_target: ServiceRef | None
     # 共用網路時實際發布主機埠的最終服務；自己發布時為 None
     publisher: Ref | None
     # 直接共用此服務網路的服務
     network_users: list[Ref]
     published_ports: list[PublishedPort]
+    # 服務關聯：本服務使用的服務、使用本服務的服務（含共用網路的唯讀投影）
+    uses: list[DependencyOut]
+    used_by: list[DependencyOut]
     backup_method: str | None
     monitor_url: str | None
     notes: str | None
@@ -201,6 +206,7 @@ def service_out(
     ).all()
     network = service.network
     target = network.target if network else None
+    uses, used_by = dependency_lists(db, service)
     locations = db.scalars(
         select(NginxLocation)
         .join(NginxSite)
@@ -219,7 +225,7 @@ def service_out(
         deploy_method=service.deploy_method,
         network_mode=network.mode if network else None,
         network_name=network.name if network else None,
-        network_target=NetworkTarget(
+        network_target=ServiceRef(
             id=target.id, name=target.name, host=Ref(id=target.host.id, name=target.host.name)
         )
         if target
@@ -232,6 +238,8 @@ def service_out(
             PublishedPort(service=Ref(id=p.service.id, name=p.service.name), port=port_out(p))
             for p in published
         ],
+        uses=uses,
+        used_by=used_by,
         backup_method=service.backup_method,
         monitor_url=service.monitor_url,
         notes=service.notes,
@@ -300,6 +308,7 @@ def port_references(db: Session, port_ids: set[int]) -> list[dict]:
             select(NginxLocation).where(NginxLocation.service_port_id.in_(port_ids))
         )
     ]
+    conflicts += port_dependency_conflicts(db, port_ids)
     return conflicts
 
 
@@ -431,7 +440,7 @@ def update_service(service_id: int, body: ServiceIn, db: DbSession) -> ServiceOu
     return service_out(db, service, service_access_map(db))
 
 
-# 仍被 Nginx Location、存取路徑、待確認紀錄參照，或有其他服務共用它的網路時不能刪除，並列出參照者。
+# 仍被 Nginx Location、存取路徑、待確認紀錄、服務關聯參照，或有其他服務共用它的網路時不能刪除，並列出參照者。
 @router.delete("/{service_id}", status_code=204)
 def delete_service(service_id: int, db: DbSession) -> None:
     service = get_or_404(db, Service, service_id, "服務")
@@ -457,6 +466,7 @@ def delete_service(service_id: int, db: DbSession) -> None:
             select(ServiceNetwork).where(ServiceNetwork.target_service_id == service_id)
         )
     ]
+    conflicts += dependency_conflicts(db, service_id)
     if conflicts:
         names = "、".join(c["name"] for c in conflicts)
         raise AppError(409, "service_referenced", f"仍被參照：{names}", conflicts=conflicts)
