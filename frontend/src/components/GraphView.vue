@@ -34,6 +34,9 @@ const KIND_LABELS: Record<string, string> = {
   tunnel: 'Tunnel',
   hostname: '公開網址',
   url: '存取網址',
+  location: 'Location',
+  proxy: 'Proxy',
+  address: '位址',
 }
 
 // 可讀視野：非手機先以 Vue Flow 適應全部的同一套算法估算整圖倍率，名稱仍達 12px 就直接容納整圖；
@@ -144,7 +147,7 @@ const flowNodes = computed(() =>
 const flowEdges = computed(() =>
   layout.value.edges.map((e) => {
     const cls = !related.value ? '' : e.source === props.focus || e.target === props.focus ? 'edge-related' : 'edge-dim'
-    return { ...e, class: cls }
+    return { ...e, class: [cls, e.deployment ? 'edge-deploy' : ''].filter(Boolean).join(' ') }
   }),
 )
 
@@ -356,5 +359,26 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
 .k-url {
   border-left-color: var(--tape-edge);
   background: var(--tape-wash);
+}
+
+.k-location {
+  border-left-color: var(--amber);
+  border-left-style: dashed;
+}
+
+.k-proxy {
+  border-left-color: var(--orange);
+  border-left-style: dashed;
+}
+
+/* 未關聯服務的已知位址：追蹤到此為止 */
+.k-address {
+  border-left-color: var(--ink-soft);
+  border-style: dashed;
+}
+
+/* Connector 部署：Tunnel 跑在哪台主機，不是轉送路徑的一段，以虛線區分 */
+.graph :deep(.vue-flow__edge.edge-deploy .vue-flow__edge-path) {
+  stroke-dasharray: 5 4;
 }
 </style>

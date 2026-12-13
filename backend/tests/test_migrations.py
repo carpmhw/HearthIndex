@@ -588,3 +588,48 @@ def test_downgrade_restores_legacy_access_where_representable(tmp_path):
     assert services[2] == ("direct_port", "https://status.example.com/")
     assert services[7][0] == "tunnel"
     assert fk_violations == []
+
+
+def test_upgrade_adds_empty_address_holds_without_touching_addresses(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0013")
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "NAS-1", "type": "NAS", "supply": "unknown", "source": None},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO nginx_sites (id, host_device_id, server_name, listen_port, ssl_source) "
+                "VALUES (1, 1, 'a.example.com', 80, 'none')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO nginx_locations (site_id, path, upstream) VALUES (1, '/', 'http://192.168.50.9:80')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO access_endpoints (id, scheme, host, port, path) VALUES (1, 'http', '192.168.50.9', 80, '/')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO access_routes (endpoint_id, scope, method, access_protected, internal_address) "
+                "VALUES (1, 'internal', 'direct', 0, 'http://192.168.50.9:80')"
+            )
+        )
+        command.upgrade(config, "head")
+        routes = conn.execute(
+            text("SELECT internal_address, address_holds FROM access_routes")
+        ).all()
+        locations = conn.execute(text("SELECT upstream, address_holds FROM nginx_locations")).all()
+        endpoints = conn.execute(text("SELECT host FROM access_endpoints")).scalars().all()
+    engine.dispose()
+    assert routes == [("http://192.168.50.9:80", None)]
+    assert locations == [("http://192.168.50.9:80", None)]
+    assert endpoints == ["192.168.50.9"]

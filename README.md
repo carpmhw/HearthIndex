@@ -173,6 +173,24 @@ Telegram 憑證只從環境變數讀取，不會寫入資料庫，也不會出�
 
 **範例：Split DNS**。同一個 `https://home.example.com/`，內網 DNS 直接解析到 Nginx，外網經 Cloudflare Tunnel 再到 Nginx：只建立一個網址，加兩條路徑——內網「Nginx」選站台，外網「Tunnel + Nginx」選通道、內部位址 `http://192.168.50.10:80` 與站台（輸入內部位址時會建議匹配的站台）。服務顯示「內外網皆可」；刪除外網路徑後變成「僅內網」。
 
+**關聯圖的「存取路徑」**與服務頁、設備頁、Tunnel 頁使用同一套推導，同一條路徑在各畫面追到的目標一致：每條路徑各自畫出經過的 Cloudflare Proxy（只有橘雲才有）、Tunnel、站台與 Location，再接到共用的服務與主機，所以多個網址共用同一個 Tunnel 時不會交叉串錯；Tunnel 跑在哪些主機（Connector）以虛線另外標示，不算轉送的一段；沒有綁服務的規則或內部位址停在已知位址。手機可切換成階層清單，資料與圖相同。
+
+#### IP 位址核對
+
+設備的配置 IP 改變後，存取網址頁會列出仍寫著舊 IP 的紀錄。只比對有明確主機關聯的三類位址，並以設備在 HearthIndex「已配置」的 IP 為準（掃描觀測到的變動不算換址）：
+
+- 直接連線的網址與內部位址：對照路徑指定服務的主機。
+- Nginx Location 的 upstream：對照規則綁定服務的主機。
+- Tunnel 的內部位址：直連服務時對照服務主機；經 Nginx 時對照站台主機（不是 Connector 或後端服務）。
+
+網域、容器名稱、`localhost`、回環位址、沒有服務關聯或主機沒有任何配置 IP 的紀錄都不會提示；主機多了一個 IP 而舊 IP 仍在配置中也不算差異。每筆差異可以：
+
+- **更新本機紀錄**：選一個候選 IP，確認前會預覽完整的新位址；只替換主機 IP，協定、Port 與路徑不變。直接連線的網址改變時，只把這一條路徑移到新網址（已有相同網址就沿用），同網址的其他路徑留在原址；新網址已有完全相同的路徑會被拒絕且不做任何修改。
+- **保留原值**：例如外網 NAT 對應的預期差異。同一差異不再提示，可在「顯示已保留」中隨時改為更新；主機配置再次改變時會重新比對。
+
+> [!NOTE]
+> 這裡只更新 HearthIndex 自己的紀錄，不會連到路由器、Nginx、Cloudflare 或 DNS，也不會改動已存檔的設定版本。實際的設定仍需要你自行修改。
+
 API 範例：
 
 ```bash
@@ -190,6 +208,20 @@ curl -b cookies.txt http://localhost:8470/api/access-routes/5/path
 
 # 外網可達且經 Tunnel 的服務
 curl -b cookies.txt 'http://localhost:8470/api/services?scope=external&via=tunnel'
+```
+
+IP 位址核對的 API：
+
+```bash
+# 目前的差異（加 include_held=true 一併列出已保留的）
+curl -b cookies.txt http://localhost:8470/api/address-reviews
+# 以候選 IP 更新本機紀錄，或保留原值
+curl -b cookies.txt -X POST http://localhost:8470/api/address-reviews/apply \
+  -H 'Content-Type: application/json' \
+  -d '{"kind": "location", "record_id": 4, "field": "upstream", "ip": "192.168.50.32"}'
+curl -b cookies.txt -X POST http://localhost:8470/api/address-reviews/hold \
+  -H 'Content-Type: application/json' \
+  -d '{"kind": "route", "record_id": 7, "field": "internal_address"}'
 ```
 
 #### Nginx Location 規則

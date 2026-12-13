@@ -2,7 +2,8 @@ import dagre from '@dagrejs/dagre'
 import type { DeviceIconKey } from './deviceIcons'
 
 export type GraphNodeIn = { id: string; kind: string; label: string; sublabel?: string | null; link: string; icon?: DeviceIconKey | null }
-export type GraphEdgeIn = { source: string; target: string; label?: string | null }
+// kind：flow 為依序經過的轉送；deployment 為 Tunnel 部署在哪台主機（Connector），畫成虛線、不算轉送
+export type GraphEdgeIn = { source: string; target: string; label?: string | null; kind?: string }
 
 export type LaidOutNode = {
   id: string
@@ -11,7 +12,7 @@ export type LaidOutNode = {
   data: { kind: string; label: string; sublabel: string | null; link: string; icon: DeviceIconKey | null }
 }
 
-export type LaidOutEdge = { id: string; source: string; target: string; label?: string }
+export type LaidOutEdge = { id: string; source: string; target: string; label?: string; deployment: boolean }
 
 export const NODE_WIDTH = 190
 export const NODE_HEIGHT = 56
@@ -34,6 +35,6 @@ export function layoutGraph(nodes: GraphNodeIn[], edges: GraphEdgeIn[]): { nodes
         data: { kind: n.kind, label: n.label, sublabel: n.sublabel ?? null, link: n.link, icon: n.icon ?? null },
       }
     }),
-    edges: edges.map((e) => ({ id: `${e.source}->${e.target}`, source: e.source, target: e.target, label: e.label ?? undefined })),
+    edges: edges.map((e) => ({ id: `${e.source}->${e.target}`, source: e.source, target: e.target, label: e.label ?? undefined, deployment: e.kind === 'deployment' })),
   }
 }

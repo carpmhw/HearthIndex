@@ -411,6 +411,8 @@ class NginxLocation(Base):
     upstream: Mapped[str | None] = mapped_column(String(255))
     service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
     notes: Mapped[str | None] = mapped_column(Text)
+    # 使用者選擇保留原值的 IP 差異指紋（JSON 陣列）；主機配置再變或恢復一致時自然失效
+    address_holds: Mapped[str | None] = mapped_column(Text)
 
     site: Mapped[NginxSite] = relationship(back_populates="locations")
     service: Mapped[Service | None] = relationship()
@@ -494,6 +496,8 @@ class AccessRoute(Base):
     )
     tunnel_id: Mapped[int | None] = mapped_column(ForeignKey("tunnels.id", ondelete="RESTRICT"))
     notes: Mapped[str | None] = mapped_column(Text)
+    # 使用者選擇保留原值的 IP 差異指紋（JSON 陣列）；主機配置再變或恢復一致時自然失效
+    address_holds: Mapped[str | None] = mapped_column(Text)
 
     endpoint: Mapped[AccessEndpoint] = relationship(back_populates="routes")
     service: Mapped[Service | None] = relationship()

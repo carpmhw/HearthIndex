@@ -1193,6 +1193,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/address-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Issues */
+        get: operations["list_issues_api_address_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/address-reviews/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Hold Issue */
+        post: operations["hold_issue_api_address_reviews_hold_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/address-reviews/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Issue */
+        post: operations["apply_issue_api_address_reviews_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices/{device_id}/attachments": {
         parameters: {
             query?: never;
@@ -1369,6 +1420,23 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** ApplyIn */
+        ApplyIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "route" | "location";
+            /** Record Id */
+            record_id: number;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "url" | "internal_address" | "upstream";
+            /** Ip */
+            ip: string;
+        };
         /** AttachmentOut */
         AttachmentOut: {
             /** Id */
@@ -1427,6 +1495,13 @@ export interface components {
             file: string;
             /** Description */
             description?: string | null;
+        };
+        /** Candidate */
+        Candidate: {
+            /** Ip */
+            ip: string;
+            /** Value */
+            value: string;
         };
         /** CategoryIn */
         CategoryIn: {
@@ -2051,6 +2126,12 @@ export interface components {
             target: string;
             /** Label */
             label?: string | null;
+            /**
+             * Kind
+             * @default flow
+             * @enum {string}
+             */
+            kind: "flow" | "deployment";
         };
         /** GraphNode */
         GraphNode: {
@@ -2060,7 +2141,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "device" | "service" | "nginx_site" | "tunnel" | "hostname" | "url" | "zone";
+            kind: "device" | "service" | "nginx_site" | "tunnel" | "hostname" | "url" | "zone" | "location" | "proxy" | "address";
             /** Label */
             label: string;
             /** Sublabel */
@@ -2093,6 +2174,15 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HostedConnector */
+        HostedConnector: {
+            /** Id */
+            id: number;
+            /** Install Method */
+            install_method: string;
+            /** Config Path */
+            config_path: string | null;
         };
         /** HostedService */
         HostedService: {
@@ -2139,6 +2229,8 @@ export interface components {
             name: string;
             /** Route Count */
             route_count: number;
+            /** Connectors */
+            connectors: components["schemas"]["HostedConnector"][];
         };
         /** ImportRow */
         ImportRow: {
@@ -2326,6 +2418,49 @@ export interface components {
             zone_id: number;
             /** Zone Name */
             zone_name: string;
+        };
+        /** IssueOut */
+        IssueOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "route" | "location";
+            /** Record Id */
+            record_id: number;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "url" | "internal_address" | "upstream";
+            /** Value */
+            value: string;
+            /** Ip */
+            ip: string;
+            device: components["schemas"]["Ref"];
+            /** Candidates */
+            candidates: components["schemas"]["Candidate"][];
+            /** Held */
+            held: boolean;
+            /** Context */
+            context: string;
+            /** Scope */
+            scope: ("internal" | "external") | null;
+        };
+        /** IssueRef */
+        IssueRef: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "route" | "location";
+            /** Record Id */
+            record_id: number;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "url" | "internal_address" | "upstream";
         };
         /** LocationIn */
         LocationIn: {
@@ -6119,6 +6254,105 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_issues_api_address_reviews_get: {
+        parameters: {
+            query?: {
+                include_held?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hold_issue_api_address_reviews_hold_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueRef"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_issue_api_address_reviews_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
             };
             /** @description Validation Error */
             422: {

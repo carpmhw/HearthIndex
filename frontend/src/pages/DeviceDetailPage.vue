@@ -19,6 +19,7 @@ import {
   IP_KIND_LABELS,
   MISSING_LABELS,
   ACCESS_SCOPE_LABELS,
+  DEPLOY_LABELS,
   ROUTE_METHOD_LABELS,
   ROUTE_SCOPE_LABELS,
   RENEWAL_KIND_LABELS,
@@ -407,7 +408,8 @@ function deleteAssignment(target: Assignment) {
               <NTag size="small" :bordered="false">{{ ACCESS_SCOPE_LABELS[s.access.scope] }}</NTag>
             </div>
             <div v-for="e in s.access.entries" :key="`${e.route_id}-${e.url}`" class="muted small">
-              <a :href="e.url" target="_blank" rel="noopener">{{ e.url }}</a>（{{ ROUTE_SCOPE_LABELS[e.scope] }}・{{ ROUTE_METHOD_LABELS[e.method] }}<template v-if="e.tunnel">・Tunnel <RouterLink :to="`/tunnels/${e.tunnel.id}`">{{ e.tunnel.name }}</RouterLink></template>）
+              <a :href="e.url" target="_blank" rel="noopener">{{ e.url }}</a>（{{ ROUTE_SCOPE_LABELS[e.scope] }}・{{ ROUTE_METHOD_LABELS[e.method] }}<template v-if="e.tunnel">・Tunnel <RouterLink :to="`/tunnels/${e.tunnel.id}`">{{ e.tunnel.name }}</RouterLink></template><template v-if="e.nginx_site">・<RouterLink :to="`/nginx-sites/${e.nginx_site.id}`">{{ e.nginx_site.name }}</RouterLink><template v-if="e.location_path"> 規則 {{ e.location_path }}</template></template>）
+              <RouterLink :to="`/access/${e.endpoint_id}`">管理</RouterLink>
             </div>
             <div v-for="p in s.reverse_proxies" :key="p.id" class="muted small">反向代理 <RouterLink :to="`/nginx-sites/${p.id}`">{{ p.server_name }}:{{ p.listen_port }}</RouterLink></div>
           </li>
@@ -473,7 +475,7 @@ function deleteAssignment(target: Assignment) {
         <summary><h2 class="section-title">Tunnel 與 Nginx</h2><span class="count">{{ device.tunnels.length + device.nginx_sites.length || '無' }}</span></summary>
         <p v-if="device.tunnels.length + device.nginx_sites.length === 0" class="muted empty-note">尚無相關紀錄。</p>
         <ul class="plain">
-          <li v-for="t in device.tunnels" :key="`t${t.id}`">cloudflared <RouterLink :to="`/tunnels/${t.id}`">{{ t.name }}</RouterLink><span class="muted">{{ t.route_count }} 條存取路徑</span></li>
+          <li v-for="t in device.tunnels" :key="`t${t.id}`">cloudflared <RouterLink :to="`/tunnels/${t.id}`">{{ t.name }}</RouterLink><span class="muted">本機 Connector：{{ t.connectors.map((c) => DEPLOY_LABELS[c.install_method] + (c.config_path ? `（${c.config_path}）` : '')).join('、') }}・{{ t.route_count }} 條存取路徑</span></li>
           <li v-for="n in device.nginx_sites" :key="`n${n.id}`">Nginx <RouterLink :to="`/nginx-sites/${n.id}`">{{ n.name }}:{{ n.listen_port }}</RouterLink></li>
         </ul>
       </details>

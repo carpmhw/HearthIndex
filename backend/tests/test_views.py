@@ -201,13 +201,13 @@ def test_graph_device_nodes_carry_icon(client, world):
 
 
 def test_exposure_graph(client, world):
-    data, _, edges = _graph(client, "exposure")
-    assert ("https://home.example.com/", "home", "外網") in edges
+    _, _, edges = _graph(client, "exposure")
+    assert ("https://home.example.com/", "home", "外網・Access") in edges
     assert ("home", "home.example.com", None) in edges  # Tunnel → Nginx 站台
-    assert ("home.example.com", "Homepage", "/") in edges  # 站台依 Location 到服務
+    assert ("home.example.com", "/", None) in edges  # 站台 → Location
+    assert ("/", "Homepage", None) in edges  # Location → 服務
     assert ("Homepage", "VM-1", None) in edges
-    url = next(n for n in data["nodes"] if n["kind"] == "url")
-    assert url["sublabel"] == "Access 保護"
+    assert ("home", "Proxmox-1", "Connector") in edges  # 部署，不屬於轉送路徑
 
 
 def test_power_graph(client, world):

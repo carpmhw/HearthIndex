@@ -5,6 +5,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AccessRouteDialog from '../components/AccessRouteDialog.vue'
+import AddressReviewPanel from '../components/AddressReviewPanel.vue'
 import { copyText } from '../utils/clipboard'
 import { REVIEW_REASON_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS } from '../utils/format'
 
@@ -101,6 +102,8 @@ function dismiss(review: Review) {
         </li>
       </ul>
     </section>
+
+    <AddressReviewPanel @changed="load" />
 
     <div class="panel filters">
       <NInput v-model:value="q" placeholder="搜尋網址、服務、站台或 Tunnel" clearable :input-props="{ 'aria-label': '搜尋存取網址' }" />

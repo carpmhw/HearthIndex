@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -21,9 +22,17 @@ class HostedService(ServiceOut):
     on_child: bool
 
 
+class HostedConnector(BaseModel):
+    id: int
+    install_method: str
+    config_path: str | None
+
+
 class HostedTunnel(Ref):
     # 經過此通道的存取路徑數
     route_count: int
+    # 部署在本設備上的 Connector（同一通道可在多台主機備援，這裡只列本機的）
+    connectors: list[HostedConnector]
 
 
 class HostedSite(Ref):
@@ -82,6 +91,13 @@ def device_overview(device_id: int, db: DbSession) -> DeviceOverviewOut:
                 route_count=len(
                     db.scalars(select(AccessRoute.id).where(AccessRoute.tunnel_id == t.id)).all()
                 ),
+                connectors=[
+                    HostedConnector(
+                        id=c.id, install_method=c.install_method, config_path=c.config_path
+                    )
+                    for c in t.connectors
+                    if c.device_id == device_id
+                ],
             )
             for t in tunnels
         ],

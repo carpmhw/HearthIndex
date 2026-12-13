@@ -12,6 +12,7 @@ from app.errors import AppError, app_error_handler
 from app.migrations import upgrade_to_head
 from app.routers import (
     access,
+    address_reviews,
     attachments,
     auth,
     device_types,
@@ -53,6 +54,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     nginx.locations_router,
     tunnels.router,
     access.router,
+    address_reviews.router,
     attachments.router,
     overview.router,
     ip_overview.router,

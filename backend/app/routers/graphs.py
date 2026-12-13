@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db
 from app.icons import DeviceIcon
-from app.models import Device, DeviceType, Interface, IpAssignment, Network, Service
+from app.models import AccessRoute, Device, DeviceType, Interface, IpAssignment, Network, Service
 from app.schemas import Ref, device_icon
 from app.services import addressing
 from app.services.access import load_routes, route_targets, route_url
@@ -17,7 +17,18 @@ router = APIRouter(prefix="/graphs", tags=["graphs"])
 DbSession = Annotated[Session, Depends(get_db)]
 
 GraphKind = Literal["hosts", "exposure", "power", "zones", "wiring"]
-NodeKind = Literal["device", "service", "nginx_site", "tunnel", "hostname", "url", "zone"]
+NodeKind = Literal[
+    "device",
+    "service",
+    "nginx_site",
+    "tunnel",
+    "hostname",
+    "url",
+    "zone",
+    "location",
+    "proxy",
+    "address",
+]
 CONNECTION_LABELS = {"wired": "有線", "2.4g": "2.4G", "5g": "5G", "6g": "6G"}
 
 
@@ -36,6 +47,8 @@ class GraphEdge(BaseModel):
     source: str
     target: str
     label: str | None = None
+    # flow＝依序經過的轉送；deployment＝Tunnel 部署在哪些主機（Connector），不屬於轉送路徑
+    kind: Literal["flow", "deployment"] = "flow"
 
 
 class GraphOut(BaseModel):
@@ -94,9 +107,15 @@ class _Builder:
         return node.id
 
     # 加入連線（同一對節點只保留一條）。
-    def edge(self, source: str, target: str, label: str | None = None) -> None:
+    def edge(
+        self,
+        source: str,
+        target: str,
+        label: str | None = None,
+        kind: Literal["flow", "deployment"] = "flow",
+    ) -> None:
         self.edges.setdefault(
-            (source, target), GraphEdge(source=source, target=target, label=label)
+            (source, target), GraphEdge(source=source, target=target, label=label, kind=kind)
         )
 
     # 隱藏已淘汰設備時，連同只能經由它們到達的下游節點一起移除。
@@ -151,54 +170,111 @@ def _hosts(db: Session, b: _Builder) -> None:
         b.edge(b.device(devices[service.host_device_id]), b.service(service))
 
 
-# 存取路徑圖：網址 → Tunnel（若有）→ Nginx 站台（若有）→ 服務 → 主機，與服務摘要、Tunnel 追蹤共用解析。
-# 網址到第一段的連線標示內網／外網；經站台時站台到服務的連線標示匹配的 Location 路徑。
-# 規則未綁服務或只填位址時停在已知的最後一段；待確認紀錄不是路徑，不畫入。
+# 存取路徑圖：網址 →（橘雲 Proxy）→ Tunnel → Nginx 站台 → Location → 服務 → 主機，與服務摘要、追蹤共用解析。
+# 轉送途中的 Proxy、Tunnel、站台、Location 以「路徑 ID（＋Location ID）」各建分支節點並連回同一實體詳情，
+# 共用的 Tunnel 或站台就不會把不同入口的分支交叉串起來；網址、服務與主機是終點，可共用。
+# Connector 以 deployment 連線標示 Tunnel 部署在哪些主機，不當成依序經過的節點。
+# 沒有綁服務時停在已知位址（Location upstream、Tunnel 或直接連線的內部位址）；待確認紀錄不是路徑，不畫入。
 def _exposure(db: Session, b: _Builder) -> None:
     scope_labels = {"internal": "內網", "external": "外網"}
     routes = sorted(load_routes(db), key=lambda r: (route_url(r), r.id))
     for route in routes:
-        endpoint = b.node(
+        branch = f"route:{route.id}"
+        previous = b.node(
             GraphNode(
                 id=f"endpoint:{route.endpoint_id}",
                 kind="url",
                 label=route_url(route),
-                sublabel="Access 保護" if route.access_protected else None,
                 link=f"/access/{route.endpoint_id}",
             )
         )
-        previous, label = endpoint, scope_labels[route.scope]
-        if route.tunnel is not None:
-            tunnel = b.node(
+        label: str | None = scope_labels[route.scope] + (
+            "・Access" if route.access_protected else ""
+        )
+
+        def step(node: GraphNode) -> str:
+            nonlocal previous, label
+            node_id = b.node(node)
+            b.edge(previous, node_id, label)
+            previous, label = node_id, None
+            return node_id
+
+        if route.cf_proxy == "proxied":
+            step(
                 GraphNode(
-                    id=f"tunnel:{route.tunnel.id}",
+                    id=f"{branch}:proxy",
+                    kind="proxy",
+                    label="Cloudflare Proxy",
+                    sublabel="橘雲",
+                    link=f"/access/{route.endpoint_id}",
+                )
+            )
+        if route.tunnel is not None:
+            tunnel_id = step(
+                GraphNode(
+                    id=f"{branch}:tunnel",
                     kind="tunnel",
                     label=route.tunnel.name,
                     sublabel="Tunnel",
                     link=f"/tunnels/{route.tunnel.id}",
                 )
             )
-            b.edge(previous, tunnel, label)
-            previous, label = tunnel, None
-        if route.nginx_site is not None:
-            site = route.nginx_site
-            site_id = b.node(
+            for connector in route.tunnel.connectors:
+                b.edge(tunnel_id, b.device(connector.device), "Connector", kind="deployment")
+        if route.nginx_site is None:
+            if route.service is not None:
+                service_id = b.service(route.service)
+                b.edge(previous, service_id, label)
+                b.edge(service_id, b.device(route.service.host))
+            elif route.internal_address:
+                step(_address_node(f"{branch}:address", route.internal_address, route))
+            continue
+        site = route.nginx_site
+        site_id = step(
+            GraphNode(
+                id=f"{branch}:site",
+                kind="nginx_site",
+                label=site.server_name,
+                sublabel=f"Nginx :{site.listen_port}",
+                link=f"/nginx-sites/{site.id}",
+            )
+        )
+        for target in route_targets(route):
+            location = target.location
+            if location is None:
+                continue
+            location_id = b.node(
                 GraphNode(
-                    id=f"nginx_site:{site.id}",
-                    kind="nginx_site",
-                    label=site.server_name,
-                    sublabel=f"Nginx :{site.listen_port}",
+                    id=f"{branch}:location:{location.id}",
+                    kind="location",
+                    label=location.path,
+                    sublabel=target.url,
                     link=f"/nginx-sites/{site.id}",
                 )
             )
-            b.edge(previous, site_id, label)
-            previous, label = site_id, None
-        for target in route_targets(route):
-            if target.service is None:
-                continue
-            service_id = b.service(target.service)
-            b.edge(previous, service_id, target.location.path if target.location else label)
-            b.edge(service_id, b.device(target.service.host))
+            b.edge(site_id, location_id)
+            if target.service is not None:
+                service_id = b.service(target.service)
+                b.edge(location_id, service_id)
+                b.edge(service_id, b.device(target.service.host))
+            elif location.upstream:
+                address = b.node(
+                    _address_node(
+                        f"{branch}:location:{location.id}:address", location.upstream, route
+                    )
+                )
+                b.edge(location_id, address)
+
+
+# 未綁服務時的終點：只顯示已知位址，不猜測服務；連到所屬網址的詳細頁
+def _address_node(node_id: str, address: str, route: AccessRoute) -> GraphNode:
+    return GraphNode(
+        id=node_id,
+        kind="address",
+        label=address,
+        sublabel="未關聯服務",
+        link=f"/access/{route.endpoint_id}",
+    )
 
 
 # 供電圖：UPS → 以其為供電來源的設備。
