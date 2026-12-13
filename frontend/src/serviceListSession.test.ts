@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionStorageLike } from './deviceListSession'
-import { DEFAULT_SERVICE_FILTERS, SERVICE_FILTERS_KEY, SERVICE_SEQUENCE_KEY, createServiceListSession } from './serviceListSession'
+import { DEFAULT_SERVICE_FILTERS, SERVICE_FILTERS_KEY, SERVICE_SEQUENCE_KEY, SERVICE_VIEW_KEY, createServiceListSession } from './serviceListSession'
 
 function memoryStorage(initial: Record<string, string> = {}): SessionStorageLike & { data: Record<string, string> } {
   const data = { ...initial }
@@ -102,6 +102,44 @@ describe('服務篩選條件', () => {
     const storage = memoryStorage()
     createServiceListSession(storage).saveFilters({ ...DEFAULT_SERVICE_FILTERS, q: 'x' })
     expect(Object.keys(storage.data)).toEqual([SERVICE_FILTERS_KEY])
+  })
+})
+
+describe('服務檢視方式', () => {
+  it('沒有紀錄時是卡片', () => {
+    expect(createServiceListSession(memoryStorage()).loadView()).toBe('cards')
+  })
+
+  it('保存後可讀回', () => {
+    const session = createServiceListSession(memoryStorage())
+    session.saveView('list')
+    expect(session.loadView()).toBe('list')
+  })
+
+  it('舊版分頁狀態只有篩選條件時回到卡片，條件照常還原', () => {
+    const raw = JSON.stringify({ v: 2, q: 'kuma', host_device_id: null, deploy_method: null, scope: null, via: null })
+    const session = createServiceListSession(memoryStorage({ [SERVICE_FILTERS_KEY]: raw }))
+    expect(session.loadView()).toBe('cards')
+    expect(session.loadFilters().q).toBe('kuma')
+  })
+
+  it('未知值、損毀或版本不符時回到卡片', () => {
+    for (const raw of ['{"v":2,"view":"grid"}', '{oops', '{"v":1,"view":"list"}']) {
+      expect(createServiceListSession(memoryStorage({ [SERVICE_VIEW_KEY]: raw })).loadView()).toBe('cards')
+    }
+  })
+
+  it('清除篩選不重設檢視方式', () => {
+    const session = createServiceListSession(memoryStorage())
+    session.saveView('list')
+    session.clear()
+    expect(session.loadView()).toBe('list')
+  })
+
+  it('儲存停用時不拋錯並使用卡片', () => {
+    const session = createServiceListSession(brokenStorage)
+    expect(() => session.saveView('list')).not.toThrow()
+    expect(session.loadView()).toBe('cards')
   })
 })
 

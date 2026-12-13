@@ -3,10 +3,13 @@ import type { Neighbors, SessionStorageLike } from './deviceListSession'
 
 // 服務清單的篩選條件與最近一次成功查詢的結果順序，只在本次瀏覽分頁保留（sessionStorage）：
 // 用 localStorage 會讓另一個分頁的篩選互相污染；關閉分頁後恢復預設，避免忘了還套著篩選。
-// 兩份資料都帶版本號。第 2 版以「可達網路」與「連線方式」取代舊的手填對外方式：
+// 檢視方式（卡片／列表）另存一個鍵：它不是查詢條件，切換時不重查，清除篩選也不重設；
+// 舊版分頁狀態沒有這個鍵，一律回到預設的卡片。
+// 三份資料都帶版本號。第 2 版以「可達網路」與「連線方式」取代舊的手填對外方式：
 // 讀到第 1 版時保留仍有效的關鍵字、主機與部署方式，丟掉過時的對外方式；更舊或未知的版本整份忽略。
 export const SERVICE_FILTERS_KEY = 'hearthindex.serviceList.filters'
 export const SERVICE_SEQUENCE_KEY = 'hearthindex.serviceList.sequence'
+export const SERVICE_VIEW_KEY = 'hearthindex.serviceList.view'
 const VERSION = 2
 const LEGACY_VERSION = 1
 
@@ -14,6 +17,7 @@ type Service = Schemas['ServiceOut']
 
 export type ServiceScope = 'unset' | 'internal' | 'external' | 'both'
 export type ServiceVia = 'direct' | 'nginx' | 'tunnel'
+export type ServiceListView = 'cards' | 'list'
 
 export type ServiceListFilters = {
   q: string
@@ -36,6 +40,8 @@ export type ServiceListSession = {
   saveSequence(ids: number[]): void
   removeFromSequence(id: number): void
   neighbors(id: number): Neighbors | null
+  loadView(): ServiceListView
+  saveView(view: ServiceListView): void
 }
 
 // sessionStorage 是不可信資料的邊界：存取失敗（停用、隱私模式）或內容損壞都視為沒有紀錄，
@@ -104,6 +110,13 @@ export function createServiceListSession(storage: SessionStorageLike | null): Se
       const i = ids ? ids.indexOf(id) : -1
       if (!ids || i < 0) return null
       return { index: i + 1, total: ids.length, prev: ids[i - 1] ?? null, next: ids[i + 1] ?? null }
+    },
+    // 只認得目前版本的兩種值，其餘（缺值、舊版、未知值）都回到卡片
+    loadView() {
+      return read(SERVICE_VIEW_KEY)?.view === 'list' ? 'list' : 'cards'
+    },
+    saveView(view) {
+      write(SERVICE_VIEW_KEY, { view })
     },
   }
 }
