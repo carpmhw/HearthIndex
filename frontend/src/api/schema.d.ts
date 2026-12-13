@@ -857,6 +857,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{service_id}/access-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Access Suggestions */
+        get: operations["access_suggestions_api_services__service_id__access_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{service_id}/internal-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Internal Access */
+        post: operations["create_internal_access_api_services__service_id__internal_access_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/nginx-sites": {
         parameters: {
             query?: never;
@@ -1002,41 +1036,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/tunnels/{tunnel_id}/hostnames": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Create Hostname */
-        post: operations["create_hostname_api_tunnels__tunnel_id__hostnames_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/tunnel-hostnames/{hostname_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Update Hostname */
-        put: operations["update_hostname_api_tunnel_hostnames__hostname_id__put"];
-        post?: never;
-        /** Delete Hostname */
-        delete: operations["delete_hostname_api_tunnel_hostnames__hostname_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/nginx-suggestions": {
         parameters: {
             query?: never;
@@ -1054,18 +1053,141 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/tunnel-hostnames/{hostname_id}/path": {
+    "/api/access-endpoints": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Hostname Path */
-        get: operations["hostname_path_api_tunnel_hostnames__hostname_id__path_get"];
+        /** List Endpoints */
+        get: operations["list_endpoints_api_access_endpoints_get"];
+        put?: never;
+        /** Create Endpoint */
+        post: operations["create_endpoint_api_access_endpoints_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/access-endpoints/{endpoint_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Endpoint */
+        get: operations["get_endpoint_api_access_endpoints__endpoint_id__get"];
+        /** Update Endpoint */
+        put: operations["update_endpoint_api_access_endpoints__endpoint_id__put"];
+        post?: never;
+        /** Delete Endpoint */
+        delete: operations["delete_endpoint_api_access_endpoints__endpoint_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/access-endpoints/{endpoint_id}/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Route */
+        post: operations["create_route_api_access_endpoints__endpoint_id__routes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/access-routes/{route_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Route */
+        put: operations["update_route_api_access_routes__route_id__put"];
+        post?: never;
+        /** Delete Route */
+        delete: operations["delete_route_api_access_routes__route_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/access-routes/{route_id}/path": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Route Path */
+        get: operations["route_path_api_access_routes__route_id__path_get"];
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/access-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reviews */
+        get: operations["list_reviews_api_access_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/access-reviews/{review_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Review */
+        post: operations["resolve_review_api_access_reviews__review_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/access-reviews/{review_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Dismiss Review */
+        delete: operations["dismiss_review_api_access_reviews__review_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1179,6 +1301,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessEntry */
+        AccessEntry: {
+            /** Endpoint Id */
+            endpoint_id: number;
+            /** Route Id */
+            route_id: number;
+            /** Url */
+            url: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "internal" | "external";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "direct" | "nginx" | "tunnel" | "tunnel_nginx";
+            /** Dns Provider */
+            dns_provider: string | null;
+            /** Cf Proxy */
+            cf_proxy: string | null;
+            /** Access Protected */
+            access_protected: boolean;
+            tunnel: components["schemas"]["Ref"] | null;
+            nginx_site: components["schemas"]["Ref"] | null;
+            /** Location Path */
+            location_path: string | null;
+        };
         /** AckIn */
         AckIn: {
             /**
@@ -1830,6 +1981,46 @@ export interface components {
             /** Device Name */
             device_name: string | null;
         };
+        /** EndpointCreate */
+        EndpointCreate: {
+            /** Url */
+            url: string;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Routes
+             * @default []
+             */
+            routes: components["schemas"]["RouteIn"][];
+        };
+        /** EndpointIn */
+        EndpointIn: {
+            /** Url */
+            url: string;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** EndpointOut */
+        EndpointOut: {
+            /** Id */
+            id: number;
+            /** Url */
+            url: string;
+            /** Scheme */
+            scheme: string;
+            /** Host */
+            host: string;
+            /** Port */
+            port: number;
+            /** Path */
+            path: string;
+            /** Is Ip */
+            is_ip: boolean;
+            /** Notes */
+            notes: string | null;
+            /** Routes */
+            routes: components["schemas"]["RouteOut"][];
+        };
         /** FieldDefinition */
         FieldDefinition: {
             /** Key */
@@ -1917,25 +2108,17 @@ export interface components {
              * @enum {string}
              */
             deploy_method: "docker" | "system";
-            /**
-             * Exposure
-             * @enum {string}
-             */
-            exposure: "none" | "tunnel" | "direct_port";
-            /** Direct Public Url */
-            direct_public_url: string | null;
             /** Backup Method */
             backup_method: string | null;
             /** Monitor Url */
             monitor_url: string | null;
             /** Notes */
             notes: string | null;
-            /** Public Urls */
-            public_urls: components["schemas"]["PublicUrl"][];
+            access: components["schemas"]["ServiceAccess"];
             /** Reverse Proxies */
             reverse_proxies: components["schemas"]["ReverseProxy"][];
-            /** Missing Tunnel Hostname */
-            missing_tunnel_hostname: boolean;
+            /** Pending Reviews */
+            pending_reviews: number;
             /** On Child */
             on_child: boolean;
         };
@@ -1954,43 +2137,8 @@ export interface components {
             id: number;
             /** Name */
             name: string;
-            /** Hostname Count */
-            hostname_count: number;
-        };
-        /** HostnameIn */
-        HostnameIn: {
-            /** Hostname */
-            hostname: string;
-            /** Service Id */
-            service_id?: number | null;
-            /** Nginx Site Id */
-            nginx_site_id?: number | null;
-            /** Internal Address */
-            internal_address: string;
-            /**
-             * Access Protected
-             * @default false
-             */
-            access_protected: boolean;
-            /** Notes */
-            notes?: string | null;
-        };
-        /** HostnameOut */
-        HostnameOut: {
-            /** Id */
-            id: number;
-            /** Tunnel Id */
-            tunnel_id: number;
-            /** Hostname */
-            hostname: string;
-            service: components["schemas"]["Ref"] | null;
-            nginx_site: components["schemas"]["Ref"] | null;
-            /** Internal Address */
-            internal_address: string;
-            /** Access Protected */
-            access_protected: boolean;
-            /** Notes */
-            notes: string | null;
+            /** Route Count */
+            route_count: number;
         };
         /** ImportRow */
         ImportRow: {
@@ -2091,6 +2239,11 @@ export interface components {
             presence: "online" | "offline" | "unknown";
             /** Ip Assignments */
             ip_assignments: components["schemas"]["IpAssignmentOut"][];
+        };
+        /** InternalAccessIn */
+        InternalAccessIn: {
+            /** Url */
+            url: string;
         };
         /** IpAnomaly */
         IpAnomaly: {
@@ -2198,6 +2351,13 @@ export interface components {
             service: components["schemas"]["Ref"] | null;
             /** Notes */
             notes: string | null;
+        };
+        /** LocationRef */
+        LocationRef: {
+            /** Id */
+            id: number;
+            /** Path */
+            path: string;
         };
         /** MacCheck */
         MacCheck: {
@@ -2360,15 +2520,13 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "hostname" | "tunnel" | "nginx_site" | "service" | "device";
+            kind: "endpoint" | "tunnel" | "nginx_site" | "location" | "service" | "device";
             /** Id */
             id: number;
             /** Label */
             label: string;
             /** Link */
             link: string;
-            /** Note */
-            note?: string | null;
         };
         /** PendingDevice */
         PendingDevice: {
@@ -2382,19 +2540,6 @@ export interface components {
             confidence: string;
             /** Missing */
             missing: string[];
-        };
-        /** PublicUrl */
-        PublicUrl: {
-            /** Hostname Id */
-            hostname_id: number;
-            /** Hostname */
-            hostname: string;
-            /** Tunnel Id */
-            tunnel_id: number;
-            /** Tunnel Name */
-            tunnel_name: string;
-            /** Access Protected */
-            access_protected: boolean;
         };
         /** Ref */
         Ref: {
@@ -2507,6 +2652,12 @@ export interface components {
              */
             due_date: string;
         };
+        /** ResolveIn */
+        ResolveIn: {
+            /** Url */
+            url: string;
+            route: components["schemas"]["RouteIn"];
+        };
         /** ReverseProxy */
         ReverseProxy: {
             /** Id */
@@ -2521,6 +2672,93 @@ export interface components {
             listen_port: number;
             /** Host Name */
             host_name: string;
+        };
+        /** ReviewOut */
+        ReviewOut: {
+            /** Id */
+            id: number;
+            /** Source */
+            source: string;
+            /** Source Id */
+            source_id: number;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "missing_url" | "conflict" | "unparsable";
+            /** Original */
+            original: {
+                [key: string]: unknown;
+            };
+            service: components["schemas"]["Ref"] | null;
+            nginx_site: components["schemas"]["Ref"] | null;
+            tunnel: components["schemas"]["Ref"] | null;
+        };
+        /** RouteIn */
+        RouteIn: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "internal" | "external";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "direct" | "nginx" | "tunnel" | "tunnel_nginx";
+            /** Dns Provider */
+            dns_provider?: ("cloudflare" | "internal" | "other" | "unknown") | null;
+            /** Cf Proxy */
+            cf_proxy?: ("proxied" | "dns_only") | null;
+            /**
+             * Access Protected
+             * @default false
+             */
+            access_protected: boolean;
+            /** Internal Address */
+            internal_address?: string | null;
+            /** Service Id */
+            service_id?: number | null;
+            /** Nginx Site Id */
+            nginx_site_id?: number | null;
+            /** Tunnel Id */
+            tunnel_id?: number | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** RouteOut */
+        RouteOut: {
+            /** Id */
+            id: number;
+            /** Endpoint Id */
+            endpoint_id: number;
+            /** Url */
+            url: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "internal" | "external";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "direct" | "nginx" | "tunnel" | "tunnel_nginx";
+            /** Dns Provider */
+            dns_provider: ("cloudflare" | "internal" | "other" | "unknown") | null;
+            /** Cf Proxy */
+            cf_proxy: ("proxied" | "dns_only") | null;
+            /** Access Protected */
+            access_protected: boolean;
+            /** Internal Address */
+            internal_address: string | null;
+            service: components["schemas"]["Ref"] | null;
+            nginx_site: components["schemas"]["Ref"] | null;
+            tunnel: components["schemas"]["Ref"] | null;
+            /** Notes */
+            notes: string | null;
+            /** Targets */
+            targets: components["schemas"]["TargetOut"][];
         };
         /** RowIssue */
         RowIssue: {
@@ -2596,6 +2834,18 @@ export interface components {
             /** Offline Threshold */
             offline_threshold: number;
         };
+        /** ServiceAccess */
+        ServiceAccess: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "none" | "internal" | "external" | "both";
+            /** Methods */
+            methods: ("direct" | "nginx" | "tunnel" | "tunnel_nginx")[];
+            /** Entries */
+            entries: components["schemas"]["AccessEntry"][];
+        };
         /** ServiceIn */
         ServiceIn: {
             /** Name */
@@ -2610,14 +2860,6 @@ export interface components {
              * @enum {string}
              */
             deploy_method: "docker" | "system";
-            /**
-             * Exposure
-             * @default none
-             * @enum {string}
-             */
-            exposure: "none" | "tunnel" | "direct_port";
-            /** Direct Public Url */
-            direct_public_url?: string | null;
             /** Backup Method */
             backup_method?: string | null;
             /** Monitor Url */
@@ -2639,25 +2881,17 @@ export interface components {
              * @enum {string}
              */
             deploy_method: "docker" | "system";
-            /**
-             * Exposure
-             * @enum {string}
-             */
-            exposure: "none" | "tunnel" | "direct_port";
-            /** Direct Public Url */
-            direct_public_url: string | null;
             /** Backup Method */
             backup_method: string | null;
             /** Monitor Url */
             monitor_url: string | null;
             /** Notes */
             notes: string | null;
-            /** Public Urls */
-            public_urls: components["schemas"]["PublicUrl"][];
+            access: components["schemas"]["ServiceAccess"];
             /** Reverse Proxies */
             reverse_proxies: components["schemas"]["ReverseProxy"][];
-            /** Missing Tunnel Hostname */
-            missing_tunnel_hostname: boolean;
+            /** Pending Reviews */
+            pending_reviews: number;
         };
         /** SiteSuggestion */
         SiteSuggestion: {
@@ -2686,6 +2920,22 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** TargetOut */
+        TargetOut: {
+            /** Url */
+            url: string;
+            /** Path */
+            path: string;
+            location: components["schemas"]["LocationRef"] | null;
+            service: components["schemas"]["Ref"] | null;
+        };
+        /** TracePath */
+        TracePath: {
+            /** Url */
+            url: string;
+            /** Segments */
+            segments: components["schemas"]["PathSegment"][];
         };
         /** TunnelIn */
         TunnelIn: {
@@ -2727,8 +2977,30 @@ export interface components {
             modified_at: string | null;
             /** Connectors */
             connectors: components["schemas"]["ConnectorOut"][];
-            /** Hostnames */
-            hostnames: components["schemas"]["HostnameOut"][];
+            /** Routes */
+            routes: components["schemas"]["TunnelRoute"][];
+        };
+        /** TunnelRoute */
+        TunnelRoute: {
+            /** Route Id */
+            route_id: number;
+            /** Endpoint Id */
+            endpoint_id: number;
+            /** Url */
+            url: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "internal" | "external";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "tunnel" | "tunnel_nginx";
+            /** Access Protected */
+            access_protected: boolean;
+            nginx_site: components["schemas"]["Ref"] | null;
         };
         /** UpcomingItem */
         UpcomingItem: {
@@ -4672,7 +4944,8 @@ export interface operations {
                 q?: string;
                 host_device_id?: number | null;
                 deploy_method?: ("docker" | "system") | null;
-                exposure?: ("none" | "tunnel" | "direct_port") | null;
+                scope?: ("unset" | "internal" | "external" | "both") | null;
+                via?: ("direct" | "nginx" | "tunnel") | null;
             };
             header?: never;
             path?: never;
@@ -4846,6 +5119,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    access_suggestions_api_services__service_id__access_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_internal_access_api_services__service_id__internal_access_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InternalAccessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -5386,105 +5727,6 @@ export interface operations {
             };
         };
     };
-    create_hostname_api_tunnels__tunnel_id__hostnames_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tunnel_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["HostnameIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HostnameOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_hostname_api_tunnel_hostnames__hostname_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hostname_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["HostnameIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HostnameOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_hostname_api_tunnel_hostnames__hostname_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                hostname_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     suggest_sites_api_nginx_suggestions_get: {
         parameters: {
             query: {
@@ -5516,12 +5758,76 @@ export interface operations {
             };
         };
     };
-    hostname_path_api_tunnel_hostnames__hostname_id__path_get: {
+    list_endpoints_api_access_endpoints_get: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndpointOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_endpoint_api_access_endpoints_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndpointCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndpointOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_endpoint_api_access_endpoints__endpoint_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                hostname_id: number;
+                endpoint_id: number;
             };
             cookie?: never;
         };
@@ -5533,8 +5839,286 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PathSegment"][];
+                    "application/json": components["schemas"]["EndpointOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_endpoint_api_access_endpoints__endpoint_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndpointIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndpointOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_endpoint_api_access_endpoints__endpoint_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_route_api_access_endpoints__endpoint_id__routes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                endpoint_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_route_api_access_routes__route_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                route_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_route_api_access_routes__route_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                route_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    route_path_api_access_routes__route_id__path_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                route_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TracePath"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_reviews_api_access_reviews_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOut"][];
+                };
+            };
+        };
+    };
+    resolve_review_api_access_reviews__review_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndpointOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_review_api_access_reviews__review_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

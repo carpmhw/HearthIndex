@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ChevronBackOutline, ChevronForwardOutline } from '@vicons/ionicons5'
-import { NAlert, NButton, NIcon, NSkeleton, NTag, useDialog, useMessage } from 'naive-ui'
+import { NButton, NIcon, NInput, NInputNumber, NRadio, NRadioGroup, NSelect, NSkeleton, NTag, useDialog, useMessage } from 'naive-ui'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
+import AccessRouteDialog from '../components/AccessRouteDialog.vue'
 import ServiceDialog from '../components/ServiceDialog.vue'
 import { serviceListSession } from '../serviceListSession'
-import { DEPLOY_LABELS, EXPOSURE_LABELS } from '../utils/format'
+import { ACCESS_SCOPE_LABELS, DEPLOY_LABELS, DNS_LABELS, PROXY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS } from '../utils/format'
 
 const props = defineProps<{ id: number }>()
 const router = useRouter()
@@ -21,13 +22,40 @@ const missing = ref(false)
 // 在最近清單結果中的位置；sessionStorage 是唯一來源，換服務時依新的 id 重新讀取
 const position = computed(() => serviceListSession.neighbors(props.id))
 
-// 載入目前 id 的服務。逐筆切換時舊請求可能較晚回來，回應時 id 已改變就丟棄；
+const accessDialog = ref(false)
+// 內網直接連線建議（主機有 IP 且服務有 Port 時才有）；略過只在本次檢視隱藏，不寫入任何資料
+const suggestions = ref<string[]>([])
+const skipped = ref(false)
+const draft = ref({ ip: '', scheme: 'http', port: null as number | null, path: '/', error: null as string | null })
+
+// 建議網址的主機（IPv6 含方括號），供預覽組合
+function hostOf(url: string): string {
+  return new URL(url).hostname
+}
+
+// 依使用者調整的協定、Port 與路徑組出完整網址；預設 Port 省略，與後端正規化一致
+const preview = computed(() => {
+  const d = draft.value
+  const port = d.port && d.port !== (d.scheme === 'https' ? 443 : 80) ? `:${d.port}` : ''
+  const path = d.path.trim().startsWith('/') ? d.path.trim() : `/${d.path.trim()}`
+  return `${d.scheme}://${d.ip}${port}${path}`
+})
+
+// 載入目前 id 的服務與內網建議。逐筆切換時舊請求可能較晚回來，回應時 id 已改變就丟棄；
 // 只處理 404（顯示已不存在），其他錯誤照常往外拋。
 async function load() {
   const id = props.id
   try {
-    const result = await unwrap(api.GET('/api/services/{service_id}', { params: { path: { service_id: id } } }))
-    if (id === props.id) service.value = result
+    const [result, suggested] = await Promise.all([
+      unwrap(api.GET('/api/services/{service_id}', { params: { path: { service_id: id } } })),
+      unwrap(api.GET('/api/services/{service_id}/access-suggestions', { params: { path: { service_id: id } } })),
+    ])
+    if (id !== props.id) return
+    service.value = result
+    suggestions.value = suggested
+    if (suggested.length && !suggested.some((u) => hostOf(u) === draft.value.ip)) {
+      draft.value = { ip: hostOf(suggested[0]), scheme: 'http', port: result.port, path: '/', error: null }
+    }
   } catch (e) {
     if (id !== props.id) return
     if (!(e instanceof ApiError) || e.status !== 404) throw e
@@ -48,11 +76,29 @@ watch(
     service.value = null
     missing.value = false
     editing.value = false
+    skipped.value = false
+    draft.value.ip = ''
     load()
   },
 )
 
-// 刪除服務；仍被公開網址或 Nginx 站台參照時顯示後端列出的參照者。
+// 確認內網建議：只建立使用者確認的這一個網址（已有同網址的外網紀錄時沿用並新增內網路徑）
+async function confirmSuggestion() {
+  draft.value.error = null
+  try {
+    await unwrap(api.POST('/api/services/{service_id}/internal-access', { params: { path: { service_id: props.id } }, body: { url: preview.value } }))
+  } catch (e) {
+    if (!(e instanceof ApiError)) throw e
+    draft.value.error = e.message
+    return
+  }
+  message.success(`已建立 ${preview.value}`)
+  // 建立後回到剩餘建議的第一個 IP 與預設值，不沿用剛才調整過的協定與路徑
+  draft.value.ip = ''
+  await load()
+}
+
+// 刪除服務；仍被 Nginx 規則、存取網址或待確認紀錄參照時顯示後端列出的參照者。
 function remove() {
   dialog.warning({
     title: '刪除服務',
@@ -108,7 +154,7 @@ function remove() {
           <h1 class="page-title">{{ service.name }}</h1>
           <div class="muted sub">
             <NTag size="small" :bordered="false">{{ DEPLOY_LABELS[service.deploy_method] }}</NTag>
-            <NTag size="small" :bordered="false">{{ EXPOSURE_LABELS[service.exposure] }}</NTag>
+            <NTag size="small" :type="service.access.scope === 'none' ? 'default' : 'info'" :bordered="false" data-testid="service-scope">{{ ACCESS_SCOPE_LABELS[service.access.scope] }}</NTag>
           </div>
         </div>
         <div class="actions">
@@ -117,9 +163,6 @@ function remove() {
         </div>
       </div>
 
-      <NAlert v-if="service.missing_tunnel_hostname" type="warning" :bordered="false">
-        尚未設定 Tunnel 公開網址。請到 <RouterLink to="/tunnels">Cloudflare Tunnel</RouterLink> 新增公開網址並對應到此服務。
-      </NAlert>
 
       <section class="panel">
         <dl class="facts">
@@ -135,19 +178,52 @@ function remove() {
       </section>
 
       <section class="panel" aria-labelledby="urls-title">
-        <h2 id="urls-title" class="section-title">公開網址</h2>
-        <p v-if="!service.public_urls.length && !service.direct_public_url" class="muted">不對外。</p>
+        <div class="section-head">
+          <h2 id="urls-title" class="section-title">存取網址</h2>
+          <NButton size="small" @click="accessDialog = true">新增存取網址</NButton>
+        </div>
+        <p class="muted small summary" data-testid="access-summary">
+          {{ ACCESS_SCOPE_LABELS[service.access.scope] }}<template v-if="service.access.methods.length">・{{ service.access.methods.map((m) => ROUTE_METHOD_LABELS[m]).join('、') }}</template>
+        </p>
+        <p v-if="service.pending_reviews" class="pending small" data-testid="pending-reviews">
+          另有 {{ service.pending_reviews }} 筆升級時無法判斷的舊入口待確認，不計入上方摘要。<RouterLink to="/access">前往核對</RouterLink>
+        </p>
         <ul class="plain" data-testid="service-urls">
-          <li v-for="u in service.public_urls" :key="u.hostname_id">
-            <a :href="`https://${u.hostname}`" target="_blank" rel="noopener">{{ u.hostname }}</a>
-            <span class="muted">經 Tunnel <RouterLink :to="`/tunnels/${u.tunnel_id}`">{{ u.tunnel_name }}</RouterLink></span>
-            <NTag v-if="u.access_protected" size="small" type="success" :bordered="false">Access 保護</NTag>
-          </li>
-          <li v-if="service.direct_public_url">
-            <a :href="service.direct_public_url" target="_blank" rel="noopener">{{ service.direct_public_url }}</a>
-            <span class="muted">直接開 Port</span>
+          <li v-for="e in service.access.entries" :key="`${e.route_id}-${e.url}`">
+            <a :href="e.url" target="_blank" rel="noopener" class="entry-url">{{ e.url }}</a>
+            <NTag size="small" :type="e.scope === 'external' ? 'info' : 'default'" :bordered="false">{{ ROUTE_SCOPE_LABELS[e.scope] }}</NTag>
+            <span class="muted">
+              {{ ROUTE_METHOD_LABELS[e.method] }}
+              <template v-if="e.tunnel">・Tunnel <RouterLink :to="`/tunnels/${e.tunnel.id}`">{{ e.tunnel.name }}</RouterLink></template>
+              <template v-if="e.nginx_site">・<RouterLink :to="`/nginx-sites/${e.nginx_site.id}`">{{ e.nginx_site.name }}</RouterLink><template v-if="e.location_path"> 規則 <code class="location-path">{{ e.location_path }}</code></template></template>
+              <template v-if="e.dns_provider === 'cloudflare' && e.cf_proxy">・{{ PROXY_LABELS[e.cf_proxy] }}</template>
+              <template v-else-if="e.dns_provider && e.dns_provider !== 'unknown'">・DNS {{ DNS_LABELS[e.dns_provider] }}</template>
+            </span>
+            <NTag v-if="e.access_protected" size="small" type="success" :bordered="false">Access 保護</NTag>
+            <RouterLink :to="`/access/${e.endpoint_id}`" class="small">管理</RouterLink>
           </li>
         </ul>
+
+        <div v-if="suggestions.length && !skipped" class="suggest" data-testid="internal-suggestion">
+          <h3 class="suggest-title">內網網址建議</h3>
+          <p class="muted small">依主機已配置的 IP 與服務 Port 建議內網直接連線，確認後才會建立。</p>
+          <NRadioGroup v-model:value="draft.ip" aria-label="選擇 IP">
+            <div class="choices">
+              <NRadio v-for="u in suggestions" :key="u" :value="hostOf(u)" :label="hostOf(u)" />
+            </div>
+          </NRadioGroup>
+          <div class="draft">
+            <NSelect v-model:value="draft.scheme" :options="[{ label: 'http', value: 'http' }, { label: 'https', value: 'https' }]" data-control-label="協定" class="scheme" />
+            <NInputNumber v-model:value="draft.port" :min="1" :max="65535" :input-props="{ 'aria-label': 'Port' }" class="port" />
+            <NInput v-model:value="draft.path" :input-props="{ 'aria-label': '路徑' }" class="path-input" />
+          </div>
+          <p class="small">預覽：<code data-testid="suggestion-preview">{{ preview }}</code></p>
+          <p v-if="draft.error" class="error" role="alert">{{ draft.error }}</p>
+          <div class="suggest-actions">
+            <NButton size="small" @click="skipped = true">略過</NButton>
+            <NButton size="small" type="primary" @click="confirmSuggestion">確認建立</NButton>
+          </div>
+        </div>
       </section>
 
       <section class="panel" aria-labelledby="proxy-title">
@@ -162,7 +238,8 @@ function remove() {
         </ul>
       </section>
 
-      <ServiceDialog v-model:show="editing" :service="service" :devices="devices" @saved="(s) => (service = s)" />
+      <ServiceDialog v-model:show="editing" :service="service" :devices="devices" @saved="load" />
+      <AccessRouteDialog v-model:show="accessDialog" :preset="{ method: 'direct', service_id: service.id }" @saved="load" />
     </template>
   </div>
 </template>
@@ -222,6 +299,84 @@ function remove() {
 .notes {
   white-space: pre-wrap;
   margin: 16px 0 0;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.summary {
+  margin: 0 0 4px;
+}
+
+.small {
+  font-size: var(--text-sm);
+}
+
+.entry-url {
+  word-break: break-all;
+}
+
+.pending {
+  margin: 4px 0;
+  color: var(--amber-ink);
+  background: var(--amber-soft);
+  border-radius: 4px;
+  padding: 2px 8px;
+}
+
+/* 內網建議：選 IP、調整協定／Port／路徑並預覽完整網址，確認才建立 */
+.suggest {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--accent-wash);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.suggest-title {
+  margin: 0;
+  font-size: var(--text-base, 15px);
+}
+
+.suggest p {
+  margin: 0;
+  word-break: break-all;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.draft {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scheme {
+  width: 100px;
+}
+
+.port {
+  width: 130px;
+}
+
+.path-input {
+  flex: 1 1 140px;
+}
+
+.suggest-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 /* Location 路徑以等寬字呈現，保留大小寫與尾斜線的原樣 */

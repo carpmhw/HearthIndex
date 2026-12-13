@@ -13,7 +13,7 @@ test.beforeAll(async ({ browser }) => {
   const services = (await (await page.request.get(`/api/services?q=${encodeURIComponent(NO_PORT_SERVICE)}`)).json()) as unknown[]
   if (services.length === 0) {
     const host = await deviceId(page, 'UI-感測器-03')
-    await apiPost(page, '/api/services', { name: NO_PORT_SERVICE, host_device_id: host, deploy_method: 'docker', exposure: 'none' })
+    await apiPost(page, '/api/services', { name: NO_PORT_SERVICE, host_device_id: host, deploy_method: 'docker' })
   }
   await page.close()
 })
@@ -187,7 +187,7 @@ test.describe('可存取名稱與錯誤關聯', () => {
     await page.goto('/services')
     const search = page.getByRole('textbox', { name: '搜尋服務' })
     await search.focus()
-    for (const label of ['執行主機', '部署方式', '對外方式']) {
+    for (const label of ['執行主機', '部署方式', '存取範圍', '連線方式']) {
       await page.keyboard.press('Tab')
       await expect.poll(() => focusedName(page)).toBe(label)
     }
@@ -260,7 +260,7 @@ test.describe('手機觸控區', () => {
       ['IP', async (p) => { const n = await nicRow(p); const li = n.locator('.ips li').first(); return [li.getByRole('button', { name: '編輯' }), li.getByRole('button', { name: '刪除' })] }],
       ['設備類型', async (p) => { await p.goto('/device-types'); const li = p.locator('.types li').first(); return [li.locator('.type-link'), li.getByRole('button', { name: '刪除' })] }],
       ['到期項目', async (p) => { await p.goto('/renewals'); const li = p.getByTestId('renewal-list').locator('li').first(); return [li.locator('button.name'), li.getByRole('button', { name: '刪除' })] }],
-      ['公開網址', async (p) => { await p.goto(`/tunnels/${await firstId(p, '/api/tunnels')}`); const li = p.getByTestId('hostname-list').locator('li').first(); return [li.getByRole('button', { name: '編輯' }), li.getByRole('button', { name: '刪除' })] }],
+      ['存取路徑', async (p) => { await p.goto(`/access/${await firstId(p, '/api/access-endpoints')}`); const li = p.getByTestId('route-list').locator('> li').first(); return [li.getByRole('button', { name: /^編輯/ }), li.getByRole('button', { name: /^刪除/ })] }],
     ]
     for (const [label, get] of pairs) {
       const [edit, del] = await get(page)

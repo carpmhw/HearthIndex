@@ -13,18 +13,19 @@ from sqlalchemy.orm import Session
 from app.db import get_db, get_or_404
 from app.errors import AppError
 from app.models import (
+    AccessEndpoint,
+    AccessReview,
+    AccessRoute,
     Device,
     IpAssignment,
     NginxSite,
-    Service,
     Tunnel,
     TunnelConnector,
-    TunnelHostname,
 )
 from app.routers.nginx import SnapshotIn, SnapshotOut
 from app.schemas import OptionalAddress, OptionalLongText, OptionalText, Ref
 from app.services import snapshots
-from app.services.nginx_routing import hostname_target
+from app.services.access import access_references, route_url
 from app.services.secrets_guard import ensure_no_secret
 
 router = APIRouter(tags=["tunnels"])
@@ -69,41 +70,23 @@ class TunnelIn(BaseModel):
             raise ValueError("Tunnel ID 必須是 UUID 格式") from None
 
 
-class HostnameIn(BaseModel):
-    hostname: str = Field(min_length=1, max_length=255)
-    service_id: int | None = None
-    nginx_site_id: int | None = None
-    internal_address: str = Field(min_length=1, max_length=255)
-    access_protected: bool = False
-    notes: OptionalLongText = None
-
-    # 主機名稱不含協定與路徑，統一小寫。
-    @field_validator("hostname")
-    @classmethod
-    def _valid_hostname(cls, value: str) -> str:
-        value = value.strip().lower()
-        if not _HOSTNAME.match(value):
-            raise ValueError("主機名稱格式不正確，請只填網域（不含 https:// 與路徑）")
-        return value
-
-
-class HostnameOut(BaseModel):
-    id: int
-    tunnel_id: int
-    hostname: str
-    service: Ref | None
-    nginx_site: Ref | None
-    internal_address: str
-    access_protected: bool
-    notes: str | None
-
-
 class ConnectorOut(BaseModel):
     id: int
     device: Ref
     install_method: InstallMethod
     config_path: str | None
     notes: str | None
+
+
+# 經過通道的一條存取路徑：網址、範圍、方式與（Tunnel + Nginx 時）站台
+class TunnelRoute(BaseModel):
+    route_id: int
+    endpoint_id: int
+    url: str
+    scope: Literal["internal", "external"]
+    method: Literal["tunnel", "tunnel_nginx"]
+    access_protected: bool
+    nginx_site: Ref | None
 
 
 class TunnelOut(BaseModel):
@@ -115,16 +98,8 @@ class TunnelOut(BaseModel):
     notes: str | None
     modified_at: datetime | None
     connectors: list[ConnectorOut]
-    hostnames: list[HostnameOut]
-
-
-class PathSegment(BaseModel):
-    kind: Literal["hostname", "tunnel", "nginx_site", "service", "device"]
-    id: int
-    label: str
-    link: str
-    # 需要人工核對的說明（例如手選服務與 Nginx 根路徑規則不一致）；沒有時為 None
-    note: str | None = None
+    # 經過此通道的存取路徑（反查，不屬於通道本身）
+    routes: list[TunnelRoute]
 
 
 class SiteSuggestion(BaseModel):
@@ -132,20 +107,6 @@ class SiteSuggestion(BaseModel):
     server_name: str
     listen_port: int
     host_name: str
-
-
-# 公開網址輸出。
-def hostname_out(h: TunnelHostname) -> HostnameOut:
-    return HostnameOut(
-        id=h.id,
-        tunnel_id=h.tunnel_id,
-        hostname=h.hostname,
-        service=Ref(id=h.service.id, name=h.service.name) if h.service else None,
-        nginx_site=Ref(id=h.nginx_site.id, name=h.nginx_site.server_name) if h.nginx_site else None,
-        internal_address=h.internal_address,
-        access_protected=h.access_protected,
-        notes=h.notes,
-    )
 
 
 # Tunnel 輸出；修改時間取最新設定快照。
@@ -169,7 +130,30 @@ def tunnel_out(db: Session, tunnel: Tunnel) -> TunnelOut:
             )
             for c in tunnel.connectors
         ],
-        hostnames=[hostname_out(h) for h in tunnel.hostnames],
+        routes=[
+            TunnelRoute(
+                route_id=r.id,
+                endpoint_id=r.endpoint_id,
+                url=route_url(r),
+                scope=r.scope,
+                method=r.method,
+                access_protected=r.access_protected,
+                nginx_site=(
+                    Ref(
+                        id=r.nginx_site.id,
+                        name=f"{r.nginx_site.server_name}:{r.nginx_site.listen_port}",
+                    )
+                    if r.nginx_site
+                    else None
+                ),
+            )
+            for r in db.scalars(
+                select(AccessRoute)
+                .join(AccessEndpoint)
+                .where(AccessRoute.tunnel_id == tunnel.id)
+                .order_by(AccessEndpoint.host, AccessEndpoint.path, AccessRoute.id)
+            )
+        ],
     )
 
 
@@ -244,11 +228,15 @@ def update_tunnel(tunnel_id: int, body: TunnelIn, db: DbSession) -> TunnelOut:
     return tunnel_out(db, tunnel)
 
 
-# 刪除 Tunnel 連同其 Connector、公開網址與快照（前端會先顯示將刪除的公開網址數量請使用者確認）；
-# 執行設備本身不受影響。
+# 刪除 Tunnel：仍被存取路徑或待確認紀錄參照時 409 並列出參照的網址；
+# 解除參照後（前端確認）連同 Connector 與快照刪除，執行設備、網址與其他路徑不受影響。
 @router.delete("/tunnels/{tunnel_id}", status_code=204)
 def delete_tunnel(tunnel_id: int, db: DbSession) -> None:
     tunnel = get_or_404(db, Tunnel, tunnel_id, "Tunnel")
+    conflicts = access_references(db, AccessRoute.tunnel_id, AccessReview.tunnel_id, tunnel_id)
+    if conflicts:
+        names = "、".join(c["name"] for c in conflicts)
+        raise AppError(409, "tunnel_referenced", f"仍被存取網址使用：{names}", conflicts=conflicts)
     snapshots.delete_all(db, OWNER, tunnel_id)
     db.delete(tunnel)
     db.commit()
@@ -271,45 +259,6 @@ def save_tunnel_snapshot(
     )
     db.commit()
     return SnapshotOut.model_validate(snapshot)
-
-
-# 寫入公開網址：對應服務與 Nginx 站台須存在；主機名稱全域唯一。
-def _apply_hostname(db: Session, record: TunnelHostname, body: HostnameIn) -> None:
-    if body.service_id is not None and db.get(Service, body.service_id) is None:
-        raise AppError(422, "invalid_reference", "服務不存在", field="service_id")
-    if body.nginx_site_id is not None and db.get(NginxSite, body.nginx_site_id) is None:
-        raise AppError(422, "invalid_reference", "Nginx 站台不存在", field="nginx_site_id")
-    ensure_no_secret(body.notes, "notes")
-    for key, value in body.model_dump().items():
-        setattr(record, key, value)
-    db.add(record)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise AppError(409, "duplicate_hostname", "此公開網址已登記", field="hostname") from None
-    db.refresh(record)
-
-
-@router.post("/tunnels/{tunnel_id}/hostnames", response_model=HostnameOut, status_code=201)
-def create_hostname(tunnel_id: int, body: HostnameIn, db: DbSession) -> HostnameOut:
-    get_or_404(db, Tunnel, tunnel_id, "Tunnel")
-    record = TunnelHostname(tunnel_id=tunnel_id)
-    _apply_hostname(db, record, body)
-    return hostname_out(record)
-
-
-@router.put("/tunnel-hostnames/{hostname_id}", response_model=HostnameOut)
-def update_hostname(hostname_id: int, body: HostnameIn, db: DbSession) -> HostnameOut:
-    record = get_or_404(db, TunnelHostname, hostname_id, "公開網址")
-    _apply_hostname(db, record, body)
-    return hostname_out(record)
-
-
-@router.delete("/tunnel-hostnames/{hostname_id}", status_code=204)
-def delete_hostname(hostname_id: int, db: DbSession) -> None:
-    db.delete(get_or_404(db, TunnelHostname, hostname_id, "公開網址"))
-    db.commit()
 
 
 # 依內部位址建議「經由」的 Nginx 站台：位址的 IP 屬於某站台執行主機的 IP 配置，且 Port 等於站台監聽 Port。
@@ -337,62 +286,3 @@ def suggest_sites(address: str, db: DbSession) -> list[SiteSuggestion]:
         )
         for s in sites
     ]
-
-
-# 公開網址的完整對外路徑：公開網址 → Tunnel → Nginx（若有）→ 服務 → 執行主機 → 「安裝於」上層。
-# 服務依共用解析：手選服務優先並保留，未手選時只取站台根路徑 `/` 規則的服務；兩者不一致時標示待核對。
-@router.get("/tunnel-hostnames/{hostname_id}/path", response_model=list[PathSegment])
-def hostname_path(hostname_id: int, db: DbSession) -> list[PathSegment]:
-    record = get_or_404(db, TunnelHostname, hostname_id, "公開網址")
-    path = [
-        PathSegment(
-            kind="hostname",
-            id=record.id,
-            label=record.hostname,
-            link=f"/tunnels/{record.tunnel_id}",
-        ),
-        PathSegment(
-            kind="tunnel",
-            id=record.tunnel_id,
-            label=record.tunnel.name,
-            link=f"/tunnels/{record.tunnel_id}",
-        ),
-    ]
-    site = record.nginx_site
-    if site is not None:
-        path.append(
-            PathSegment(
-                kind="nginx_site",
-                id=site.id,
-                label=f"Nginx {site.server_name}",
-                link=f"/nginx-sites/{site.id}",
-            )
-        )
-    target = hostname_target(record)
-    service = target.service
-    if service is not None:
-        note = (
-            f"Nginx 根路徑 / 指向「{target.conflict.name}」，與此公開網址指定的服務不同，待核對"
-            if target.conflict
-            else None
-        )
-        path.append(
-            PathSegment(
-                kind="service",
-                id=service.id,
-                label=service.name,
-                link=f"/services/{service.id}",
-                note=note,
-            )
-        )
-        device: Device | None = service.host
-        seen: set[int] = set()
-        while device is not None and device.id not in seen:
-            seen.add(device.id)
-            path.append(
-                PathSegment(
-                    kind="device", id=device.id, label=device.name, link=f"/devices/{device.id}"
-                )
-            )
-            device = db.get(Device, device.installed_in_id) if device.installed_in_id else None
-    return path

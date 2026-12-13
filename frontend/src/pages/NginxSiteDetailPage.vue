@@ -16,8 +16,8 @@ const dialog = useDialog()
 const site = ref<Schemas['NginxSiteOut'] | null>(null)
 const devices = ref<Schemas['DeviceOut'][]>([])
 const services = ref<Schemas['ServiceOut'][]>([])
-// 經由此站台的公開網址；刪除根路徑規則前用來列出受影響的公開網址
-const viaHostnames = ref<string[]>([])
+// 經過此站台的存取路徑；刪除規則前用來列出會失去對應服務的網址
+const siteRoutes = ref<Schemas['RouteOut'][]>([])
 const editing = ref(false)
 const locationDialog = ref({ show: false, target: null as Schemas['LocationOut'] | null })
 
@@ -28,18 +28,23 @@ async function load() {
 
 onMounted(async () => {
   await load()
-  const [d, s, t] = await Promise.all([unwrap(api.GET('/api/devices')), unwrap(api.GET('/api/services')), unwrap(api.GET('/api/tunnels'))])
+  const [d, s, e] = await Promise.all([unwrap(api.GET('/api/devices')), unwrap(api.GET('/api/services')), unwrap(api.GET('/api/access-endpoints'))])
   devices.value = d
   services.value = s
-  viaHostnames.value = t.flatMap((x) => x.hostnames).filter((h) => h.nginx_site?.id === props.id).map((h) => h.hostname)
+  siteRoutes.value = e.flatMap((x) => x.routes).filter((r) => r.nginx_site?.id === props.id)
 })
 
+// 經此站台、由指定規則決定服務的有效網址（含展開的子網址），去重
+function affectedUrls(locationId: number): string[] {
+  return [...new Set(siteRoutes.value.flatMap((r) => r.targets).filter((t) => t.location?.id === locationId).map((t) => t.url))]
+}
+
 // 刪除一條規則；先列出受影響的對象：綁定的服務會失去這筆反向代理，
-// 根路徑規則另會讓經由此站台、未手選服務的公開網址失去對應服務。其他規則不受影響。
+// 經此站台且目前由這條規則決定服務的存取網址會失去對應服務。其他規則不受影響。
 function removeLocation(location: Schemas['LocationOut']) {
   const effects = [
     location.service ? `服務「${location.service.name}」的反向代理將不再列出此規則。` : null,
-    location.path === '/' && viaHostnames.value.length ? `經由此站台的公開網址（${viaHostnames.value.join('、')}）將不再以此規則對應服務。` : null,
+    affectedUrls(location.id).length ? `存取網址（${affectedUrls(location.id).join('、')}）將不再經此規則對應服務。` : null,
   ].filter((line): line is string => line !== null)
   dialog.warning({
     title: '刪除 Location 規則',

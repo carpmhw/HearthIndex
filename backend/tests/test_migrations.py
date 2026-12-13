@@ -1,3 +1,5 @@
+import json
+
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
@@ -245,7 +247,7 @@ def test_upgrade_moves_site_upstream_to_root_location(tmp_path):
                 "VALUES (1, 1, 'home.example.com', 1, 'http://192.168.50.10:443', 0)"
             )
         )
-        command.upgrade(config, "head")
+        command.upgrade(config, "0011")
         locations = conn.execute(
             text("SELECT site_id, path, upstream, service_id FROM nginx_locations ORDER BY id")
         ).all()
@@ -328,7 +330,7 @@ def test_upgrade_moves_tunnel_deployment_to_connectors(tmp_path):
                 "VALUES ('tunnel', 3, 'tunnel: home', 'x', '2026-01-01 00:00:00')"
             )
         )
-        command.upgrade(config, "head")
+        command.upgrade(config, "0012")
         connectors = conn.execute(
             text(
                 "SELECT tunnel_id, device_id, install_method, config_path, notes "
@@ -388,3 +390,201 @@ def test_upgrade_moves_tunnel_deployment_to_connectors(tmp_path):
     assert cascaded == 0
     assert restored == [(3, 1, "system", None), (4, 2, "docker", None)]
     assert restored_hostnames == 2
+
+
+# 第 4 期升級前的舊資料：Tunnel 公開網址與服務手填的對外方式
+def _prepare_legacy_access(conn):
+    for device_id, name in [(1, "NAS-1"), (2, "VM-1")]:
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": device_id, "name": name, "type": "NAS", "supply": "unknown", "source": None},
+        )
+    conn.execute(
+        text(
+            "INSERT INTO services (id, name, host_device_id, deploy_method, exposure, direct_public_url) VALUES "
+            "(1, 'Homepage', 2, 'docker', 'tunnel', NULL), "
+            "(2, 'Kuma', 2, 'docker', 'direct_port', 'https://Status.Example.com:443'), "
+            "(3, '舊直連', 2, 'docker', 'direct_port', NULL), "
+            "(4, '壞網址', 2, 'docker', 'direct_port', 'https://user:pw@x.example.com/?a=1'), "
+            "(5, '孤立', 2, 'docker', 'tunnel', NULL), "
+            "(6, '不對外', 2, 'docker', 'none', NULL), "
+            "(7, 'API', 2, 'docker', 'tunnel', NULL)"
+        )
+    )
+    conn.execute(
+        text(
+            "INSERT INTO nginx_sites (id, host_device_id, server_name, listen_port, ssl_source) "
+            "VALUES (1, 1, 'home.example.com', 80, 'none')"
+        )
+    )
+    conn.execute(
+        text(
+            "INSERT INTO nginx_locations (site_id, path, service_id) VALUES (1, '/', 1), (1, '/api/', 7)"
+        )
+    )
+    conn.execute(
+        text("INSERT INTO tunnels (id, name, config_method) VALUES (1, 'home', 'dashboard')")
+    )
+    conn.execute(
+        text(
+            "INSERT INTO tunnel_connectors (tunnel_id, device_id, install_method) VALUES (1, 1, 'docker')"
+        )
+    )
+    conn.execute(
+        text(
+            "INSERT INTO tunnel_hostnames (id, tunnel_id, hostname, service_id, nginx_site_id, "
+            "internal_address, access_protected, notes) VALUES "
+            "(11, 1, 'home.example.com', NULL, 1, 'http://192.168.50.10:80', 1, '主頁'), "
+            "(12, 1, 'status.example.com', 2, NULL, 'http://localhost:3001', 0, NULL), "
+            "(13, 1, 'conflict.example.com', 7, 1, 'http://192.168.50.10:80', 0, NULL), "
+            "(14, 1, '*.wild.example.com', NULL, NULL, 'http://localhost:8080', 0, NULL)"
+        )
+    )
+    conn.execute(
+        text(
+            "INSERT INTO config_snapshots (owner_type, owner_id, content, content_sha256, created_at) VALUES "
+            "('tunnel', 1, 'tunnel: home', 'x', '2026-01-01 00:00:00'), "
+            "('nginx_site', 1, 'server {}', 'y', '2026-01-01 00:00:00')"
+        )
+    )
+
+
+def test_upgrade_converts_legacy_access_to_endpoints_and_reviews(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0012")
+        _prepare_legacy_access(conn)
+        command.upgrade(config, "head")
+        endpoints = conn.execute(
+            text("SELECT id, scheme, host, port, path FROM access_endpoints ORDER BY host")
+        ).all()
+        routes = conn.execute(
+            text(
+                "SELECT e.host, r.scope, r.method, r.dns_provider, r.cf_proxy, r.access_protected, "
+                "r.internal_address, r.service_id, r.nginx_site_id, r.tunnel_id, r.notes "
+                "FROM access_routes r JOIN access_endpoints e ON e.id = r.endpoint_id "
+                "ORDER BY e.host, r.method"
+            )
+        ).all()
+        reviews = conn.execute(
+            text(
+                "SELECT source, source_id, reason, service_id, tunnel_id, nginx_site_id, original "
+                "FROM access_reviews ORDER BY source, source_id"
+            )
+        ).all()
+        tables = set(
+            conn.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'")).scalars()
+        )
+        service_columns = {row[1] for row in conn.execute(text("PRAGMA table_info(services)"))}
+        snapshots = conn.execute(text("SELECT COUNT(*) FROM config_snapshots")).scalar()
+        connectors = conn.execute(text("SELECT COUNT(*) FROM tunnel_connectors")).scalar()
+        locations = conn.execute(text("SELECT COUNT(*) FROM nginx_locations")).scalar()
+        fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+        # 待確認紀錄仍保護參照的服務
+        blocked = False
+        try:
+            with conn.begin_nested():
+                conn.execute(text("DELETE FROM services WHERE id = 3"))
+        except IntegrityError:
+            blocked = True
+    engine.dispose()
+
+    # 等價的 Kuma 直連網址與 status Tunnel 網址合併為一個入口；萬用字元網址不建立入口
+    assert [(e.scheme, e.host, e.port, e.path) for e in endpoints] == [
+        ("https", "home.example.com", 443, "/"),
+        ("https", "status.example.com", 443, "/"),
+    ]
+    assert routes == [
+        (
+            "home.example.com",
+            "external",
+            "tunnel_nginx",
+            "unknown",
+            None,
+            1,
+            "http://192.168.50.10:80",
+            None,
+            1,
+            1,
+            "主頁",
+        ),
+        ("status.example.com", "external", "direct", "unknown", None, 0, None, 2, None, None, None),
+        (
+            "status.example.com",
+            "external",
+            "tunnel",
+            "unknown",
+            None,
+            0,
+            "http://localhost:3001",
+            2,
+            None,
+            1,
+            None,
+        ),
+    ]
+    by_source = {(r.source, r.source_id): r for r in reviews}
+    # 手選 API 與站台根路徑（Homepage）衝突：保留原關聯，不建立路徑
+    conflict = by_source[("tunnel_hostname", 13)]
+    assert (conflict.reason, conflict.service_id, conflict.tunnel_id, conflict.nginx_site_id) == (
+        "conflict",
+        7,
+        1,
+        1,
+    )
+    assert json.loads(conflict.original)["hostname"] == "conflict.example.com"
+    assert by_source[("tunnel_hostname", 14)].reason == "unparsable"
+    assert by_source[("service", 3)][2:4] == ("missing_url", 3)
+    unparsable = by_source[("service", 4)]
+    assert (unparsable.reason, unparsable.service_id) == ("unparsable", 4)
+    assert (
+        json.loads(unparsable.original)["direct_public_url"] == "https://user:pw@x.example.com/?a=1"
+    )
+    assert by_source[("service", 5)][2:4] == ("missing_url", 5)
+    # Homepage 由站台根路徑推得、API 已有衝突紀錄、不對外的服務不需核對
+    assert set(by_source) == {
+        ("tunnel_hostname", 13),
+        ("tunnel_hostname", 14),
+        ("service", 3),
+        ("service", 4),
+        ("service", 5),
+    }
+    assert "tunnel_hostnames" not in tables
+    assert not {"exposure", "direct_public_url"} & service_columns
+    assert (snapshots, connectors, locations) == (2, 1, 2)
+    assert fk_violations == []
+    assert blocked
+
+
+def test_downgrade_restores_legacy_access_where_representable(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0012")
+        _prepare_legacy_access(conn)
+        command.upgrade(config, "0013")
+        command.downgrade(config, "0012")
+        hostnames = dict(
+            conn.execute(text("SELECT hostname, service_id FROM tunnel_hostnames")).all()
+        )
+        services = {
+            row.id: (row.exposure, row.direct_public_url)
+            for row in conn.execute(text("SELECT id, exposure, direct_public_url FROM services"))
+        }
+        fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+    engine.dispose()
+    # 外網 https 根網址的 Tunnel 路徑與待確認紀錄中的原主機名稱都放回
+    assert hostnames == {
+        "home.example.com": None,
+        "status.example.com": 2,
+        "conflict.example.com": 7,
+        "*.wild.example.com": None,
+    }
+    assert services[2] == ("direct_port", "https://status.example.com/")
+    assert services[7][0] == "tunnel"
+    assert fk_violations == []

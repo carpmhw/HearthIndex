@@ -3,24 +3,31 @@ import type { Neighbors, SessionStorageLike } from './deviceListSession'
 
 // 服務清單的篩選條件與最近一次成功查詢的結果順序，只在本次瀏覽分頁保留（sessionStorage）：
 // 用 localStorage 會讓另一個分頁的篩選互相污染；關閉分頁後恢復預設，避免忘了還套著篩選。
-// 兩份資料都帶版本號，日後篩選欄位改版（例如替換對外方式）時舊格式整份忽略，不會被誤讀。
+// 兩份資料都帶版本號。第 2 版以「可達網路」與「連線方式」取代舊的手填對外方式：
+// 讀到第 1 版時保留仍有效的關鍵字、主機與部署方式，丟掉過時的對外方式；更舊或未知的版本整份忽略。
 export const SERVICE_FILTERS_KEY = 'hearthindex.serviceList.filters'
 export const SERVICE_SEQUENCE_KEY = 'hearthindex.serviceList.sequence'
-const VERSION = 1
+const VERSION = 2
+const LEGACY_VERSION = 1
 
 type Service = Schemas['ServiceOut']
+
+export type ServiceScope = 'unset' | 'internal' | 'external' | 'both'
+export type ServiceVia = 'direct' | 'nginx' | 'tunnel'
 
 export type ServiceListFilters = {
   q: string
   host_device_id: number | null
   deploy_method: Service['deploy_method'] | null
-  exposure: Service['exposure'] | null
+  scope: ServiceScope | null
+  via: ServiceVia | null
 }
 
-export const DEFAULT_SERVICE_FILTERS: ServiceListFilters = { q: '', host_device_id: null, deploy_method: null, exposure: null }
+export const DEFAULT_SERVICE_FILTERS: ServiceListFilters = { q: '', host_device_id: null, deploy_method: null, scope: null, via: null }
 
 const DEPLOY_METHODS: Service['deploy_method'][] = ['docker', 'system']
-const EXPOSURES: Service['exposure'][] = ['none', 'tunnel', 'direct_port']
+const SCOPES: ServiceScope[] = ['unset', 'internal', 'external', 'both']
+const VIAS: ServiceVia[] = ['direct', 'nginx', 'tunnel']
 
 export type ServiceListSession = {
   loadFilters(): ServiceListFilters
@@ -34,11 +41,12 @@ export type ServiceListSession = {
 // sessionStorage 是不可信資料的邊界：存取失敗（停用、隱私模式）或內容損壞都視為沒有紀錄，
 // 只在這裡捕捉例外並逐欄檢查，頁面拿到的一律是已確定型別的值。
 export function createServiceListSession(storage: SessionStorageLike | null): ServiceListSession {
-  function read(key: string): Record<string, unknown> | null {
+  // 讀取並檢查版本；accept 列出可接受的版本號（篩選條件可升級第 1 版，順序只接受目前版本）
+  function read(key: string, accept: number[] = [VERSION]): Record<string, unknown> | null {
     try {
       const raw = storage?.getItem(key)
       const value: unknown = raw ? JSON.parse(raw) : null
-      return typeof value === 'object' && value !== null && (value as Record<string, unknown>).v === VERSION ? (value as Record<string, unknown>) : null
+      return typeof value === 'object' && value !== null && accept.includes((value as Record<string, unknown>).v as number) ? (value as Record<string, unknown>) : null
     } catch {
       return null
     }
@@ -60,13 +68,15 @@ export function createServiceListSession(storage: SessionStorageLike | null): Se
   return {
     // 不符的欄位各自退回預設，其餘仍還原，避免一個壞欄位讓整組條件消失或讓查詢失敗
     loadFilters() {
-      const r = read(SERVICE_FILTERS_KEY)
+      const r = read(SERVICE_FILTERS_KEY, [VERSION, LEGACY_VERSION])
       if (!r) return { ...DEFAULT_SERVICE_FILTERS }
+      const current = r.v === VERSION
       return {
         q: typeof r.q === 'string' ? r.q : '',
         host_device_id: Number.isInteger(r.host_device_id) ? (r.host_device_id as number) : null,
         deploy_method: DEPLOY_METHODS.includes(r.deploy_method as Service['deploy_method']) ? (r.deploy_method as Service['deploy_method']) : null,
-        exposure: EXPOSURES.includes(r.exposure as Service['exposure']) ? (r.exposure as Service['exposure']) : null,
+        scope: current && SCOPES.includes(r.scope as ServiceScope) ? (r.scope as ServiceScope) : null,
+        via: current && VIAS.includes(r.via as ServiceVia) ? (r.via as ServiceVia) : null,
       }
     },
     saveFilters(filters) {

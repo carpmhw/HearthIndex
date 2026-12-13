@@ -43,7 +43,7 @@ def world(client):
     make_interface(client, tv["id"], connected_to_id=switch["id"], port="Port 3")
     make_interface(client, switch["id"], connected_to_id=router["id"], port="LAN 1")
     homepage = client.post(
-        "/api/services", json={"name": "Homepage", "host_device_id": vm["id"], "exposure": "tunnel"}
+        "/api/services", json={"name": "Homepage", "host_device_id": vm["id"]}
     ).json()
     site = client.post(
         "/api/nginx-sites",
@@ -58,16 +58,24 @@ def world(client):
     tunnel = client.post(
         "/api/tunnels", json={"name": "home", "connectors": [{"device_id": proxmox["id"]}]}
     ).json()
-    client.post(
-        f"/api/tunnels/{tunnel['id']}/hostnames",
+    endpoint = client.post(
+        "/api/access-endpoints",
         json={
-            "hostname": "home.example.com",
-            "internal_address": "http://192.168.50.10:80",
-            "nginx_site_id": site["id"],
-            "service_id": homepage["id"],
-            "access_protected": True,
+            "url": "https://home.example.com",
+            "routes": [
+                {
+                    "scope": "external",
+                    "method": "tunnel_nginx",
+                    "tunnel_id": tunnel["id"],
+                    "nginx_site_id": site["id"],
+                    "internal_address": "http://192.168.50.10:80",
+                    "dns_provider": "cloudflare",
+                    "access_protected": True,
+                }
+            ],
         },
     )
+    assert endpoint.status_code == 201, endpoint.text
     return locals()
 
 
@@ -79,8 +87,13 @@ def test_proxmox_overview_shows_vm_services_and_urls(client, world):
     [service] = data["services"]
     assert service["name"] == "Homepage" and service["on_child"] is True
     assert service["host"]["name"] == "VM-1"
-    assert service["public_urls"][0]["hostname"] == "home.example.com"
-    assert service["public_urls"][0]["tunnel_name"] == "home"
+    [entry] = service["access"]["entries"]
+    assert (entry["url"], entry["scope"], entry["tunnel"]["name"]) == (
+        "https://home.example.com/",
+        "external",
+        "home",
+    )
+    assert service["access"]["scope"] == "external"
     assert [t["name"] for t in data["tunnels"]] == ["home"]
     assert data["power_source"]["name"] == "UPS-1"
 
@@ -189,11 +202,12 @@ def test_graph_device_nodes_carry_icon(client, world):
 
 def test_exposure_graph(client, world):
     data, _, edges = _graph(client, "exposure")
-    assert ("home.example.com", "home", None) in edges
-    assert ("home", "home.example.com", None) in edges  # Tunnel → Nginx 站台（同名）
+    assert ("https://home.example.com/", "home", "外網") in edges
+    assert ("home", "home.example.com", None) in edges  # Tunnel → Nginx 站台
+    assert ("home.example.com", "Homepage", "/") in edges  # 站台依 Location 到服務
     assert ("Homepage", "VM-1", None) in edges
-    hostname = next(n for n in data["nodes"] if n["kind"] == "hostname")
-    assert hostname["sublabel"] == "Access 保護"
+    url = next(n for n in data["nodes"] if n["kind"] == "url")
+    assert url["sublabel"] == "Access 保護"
 
 
 def test_power_graph(client, world):

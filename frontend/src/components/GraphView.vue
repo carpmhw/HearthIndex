@@ -33,7 +33,7 @@ const KIND_LABELS: Record<string, string> = {
   nginx_site: 'Nginx',
   tunnel: 'Tunnel',
   hostname: '公開網址',
-  url: '公開網址',
+  url: '存取網址',
 }
 
 // 可讀視野：非手機先以 Vue Flow 適應全部的同一套算法估算整圖倍率，名稱仍達 12px 就直接容納整圖；

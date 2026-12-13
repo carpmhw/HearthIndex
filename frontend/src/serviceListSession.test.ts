@@ -35,7 +35,7 @@ describe('服務篩選條件', () => {
 
   it('保存後可讀回', () => {
     const session = createServiceListSession(memoryStorage())
-    const filters = { q: 'kuma', host_device_id: 3, deploy_method: 'docker' as const, exposure: 'tunnel' as const }
+    const filters = { q: 'kuma', host_device_id: 3, deploy_method: 'docker' as const, scope: 'external' as const, via: 'tunnel' as const }
     session.saveFilters(filters)
     expect(session.loadFilters()).toEqual(filters)
   })
@@ -45,17 +45,29 @@ describe('服務篩選條件', () => {
   })
 
   it('版本不符整份忽略', () => {
-    const raw = JSON.stringify({ v: 99, q: 'x', host_device_id: 1, deploy_method: 'docker', exposure: 'none' })
+    const raw = JSON.stringify({ v: 99, q: 'x', host_device_id: 1, deploy_method: 'docker', scope: 'internal' })
     expect(createServiceListSession(memoryStorage({ [SERVICE_FILTERS_KEY]: raw })).loadFilters()).toEqual(DEFAULT_SERVICE_FILTERS)
   })
 
   it('型別或選項不符的欄位丟棄、其他欄位保留', () => {
-    const raw = JSON.stringify({ v: 1, q: 5, host_device_id: 7, deploy_method: 'k8s', exposure: 'direct_port' })
+    const raw = JSON.stringify({ v: 2, q: 5, host_device_id: 7, deploy_method: 'k8s', scope: 'external', via: 'ftp' })
     expect(createServiceListSession(memoryStorage({ [SERVICE_FILTERS_KEY]: raw })).loadFilters()).toEqual({
       ...DEFAULT_SERVICE_FILTERS,
       host_device_id: 7,
-      exposure: 'direct_port',
+      scope: 'external',
     })
+  })
+
+  it('升級第 1 版：保留關鍵字、主機與部署方式，丟掉過時的對外方式', () => {
+    const raw = JSON.stringify({ v: 1, q: 'kuma', host_device_id: 3, deploy_method: 'system', exposure: 'tunnel' })
+    const loaded = createServiceListSession(memoryStorage({ [SERVICE_FILTERS_KEY]: raw })).loadFilters()
+    expect(loaded).toEqual({ ...DEFAULT_SERVICE_FILTERS, q: 'kuma', host_device_id: 3, deploy_method: 'system' })
+    expect(loaded).not.toHaveProperty('exposure')
+  })
+
+  it('第 1 版的結果順序不沿用', () => {
+    const s = createServiceListSession(memoryStorage({ [SERVICE_SEQUENCE_KEY]: '{"v":1,"ids":[2]}' }))
+    expect(s.neighbors(2)).toBeNull()
   })
 
   it('清除後條件與順序都回到沒有紀錄', () => {
@@ -121,8 +133,8 @@ describe('服務結果順序', () => {
   })
 
   it('損毀或版本不符的順序視為沒有紀錄', () => {
-    expect(createServiceListSession(memoryStorage({ [SERVICE_SEQUENCE_KEY]: '{"v":1,"ids":["a",2]}' })).neighbors(2)).toBeNull()
-    expect(createServiceListSession(memoryStorage({ [SERVICE_SEQUENCE_KEY]: '{"v":2,"ids":[2]}' })).neighbors(2)).toBeNull()
+    expect(createServiceListSession(memoryStorage({ [SERVICE_SEQUENCE_KEY]: '{"v":2,"ids":["a",2]}' })).neighbors(2)).toBeNull()
+    expect(createServiceListSession(memoryStorage({ [SERVICE_SEQUENCE_KEY]: '{"v":3,"ids":[2]}' })).neighbors(2)).toBeNull()
     expect(createServiceListSession(memoryStorage({ [SERVICE_SEQUENCE_KEY]: '[2]' })).neighbors(2)).toBeNull()
   })
 })

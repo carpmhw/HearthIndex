@@ -71,7 +71,7 @@ test('五種關聯圖都能開啟並點節點跳轉', async ({ page }) => {
 
   const cases: [string, string, RegExp][] = [
     ['hosts', 'VM-1', /\/devices\/\d+$/],
-    ['exposure', 'home.example.com', /\/tunnels\/\d+$/],
+    ['exposure', 'https://home.example.com/', /\/access\/\d+$/],
     ['power', '機櫃主機', /\/devices\/\d+$/],
     ['wiring', 'Switch-E2E', /\/devices\/\d+$/],
   ]

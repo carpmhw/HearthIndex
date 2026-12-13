@@ -21,7 +21,7 @@ const focus = ref<string | null>(null)
 
 const KINDS: { value: Kind; label: string; hint: string }[] = [
   { value: 'hosts', label: '主機架構', hint: '實體主機 → VM／LXC → 服務' },
-  { value: 'exposure', label: '對外路徑', hint: '公開網址 → Tunnel → Nginx → 服務 → 主機' },
+  { value: 'exposure', label: '存取路徑', hint: '存取網址 → Tunnel → Nginx → 服務 → 主機（內網與外網）' },
   { value: 'power', label: '供電', hint: 'UPS → 接在上面的設備' },
   { value: 'zones', label: '網段配置', hint: '各分區的 IP 使用量，點擊查看 IP 總覽' },
   { value: 'wiring', label: '實體接線', hint: '路由器 → 交換器／AP → 設備（含 Port）' },
@@ -48,7 +48,7 @@ const KIND_LABELS: Record<string, string> = {
   nginx_site: 'Nginx',
   tunnel: 'Tunnel',
   hostname: '公開網址',
-  url: '公開網址',
+  url: '存取網址',
 }
 // 階層清單：依連線方向展開，共用下游與環以參照列出（見 utils/graphTree）
 const treeRows = computed(() => (graph.value ? flattenGraph(graph.value.nodes, graph.value.edges) : []))

@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../api/client'
 import TunnelDialog from '../components/TunnelDialog.vue'
+import { ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS } from '../utils/format'
 
 const router = useRouter()
 const tunnels = ref<Schemas['TunnelOut'][] | null>(null)
@@ -23,7 +24,7 @@ onMounted(async () => {
       <h1 class="page-title">Cloudflare Tunnel</h1>
       <NButton type="primary" @click="dialog = true">新增 Tunnel</NButton>
     </div>
-    <p class="muted">手動記錄 Tunnel 與公開網址，不串接 Cloudflare API，也不保存任何 Tunnel 憑證。</p>
+    <p class="muted">手動記錄 Tunnel 與其部署，不串接 Cloudflare API，也不保存任何 Tunnel 憑證。經過通道的網址在「存取網址」管理。</p>
     <NSkeleton v-if="!tunnels" text :repeat="4" />
     <div v-else-if="tunnels.length === 0" class="panel muted">還沒有 Tunnel 紀錄。</div>
     <ul v-else class="list">
@@ -33,10 +34,10 @@ onMounted(async () => {
           <span class="muted">於 {{ [...new Set(t.connectors.map((c) => c.device.name))].join('、') }}</span>
         </div>
         <ul class="hosts">
-          <li v-for="h in t.hostnames" :key="h.id">
-            {{ h.hostname }}<span class="muted"> → {{ h.nginx_site ? `Nginx ${h.nginx_site.name} → ` : '' }}{{ h.service?.name ?? h.internal_address }}</span>
+          <li v-for="r in t.routes" :key="r.route_id">
+            {{ r.url }}<span class="muted">（{{ ROUTE_SCOPE_LABELS[r.scope] }}・{{ ROUTE_METHOD_LABELS[r.method] }}<template v-if="r.nginx_site">・Nginx {{ r.nginx_site.name }}</template>）</span>
           </li>
-          <li v-if="t.hostnames.length === 0" class="muted">尚無公開網址</li>
+          <li v-if="t.routes.length === 0" class="muted">尚無存取網址經過此通道</li>
         </ul>
       </li>
     </ul>

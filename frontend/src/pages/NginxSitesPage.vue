@@ -24,7 +24,7 @@ onMounted(async () => {
       <h1 class="page-title">Nginx 站台</h1>
       <NButton type="primary" @click="dialog = true">新增站台</NButton>
     </div>
-    <p class="muted">手動記錄反向代理設定。Tunnel 公開網址經由站台時，可串出「公開網址 → Tunnel → Nginx → 服務」整條路徑。</p>
+    <p class="muted">手動記錄反向代理設定與 Location 規則。存取網址經過站台時，依規則串出「網址 → Tunnel → Nginx → Location → 服務」整條路徑。</p>
     <NSkeleton v-if="!sites" text :repeat="4" />
     <div v-else-if="sites.length === 0" class="panel muted">還沒有 Nginx 站台紀錄。</div>
     <ul v-else class="panel list" data-testid="site-list">

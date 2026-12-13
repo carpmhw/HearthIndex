@@ -142,35 +142,23 @@ test('服務頁只列出明確綁定的規則，刪除前提示受影響服務',
   await expect(rules(page)).toHaveCount(2)
 })
 
-test('公開網址手選服務與根路徑規則不同時，Tunnel 頁提示待核對且保留手選服務', async ({ page }) => {
-  // 站台的 `/` 綁「規則前端」：一個公開網址手選「規則後端」（衝突），另一個不選（依根路徑對應前端）
+test('Tunnel 頁列出經過的存取網址，並依 Location 追蹤到各自的服務', async ({ page }) => {
+  // 站台的 `/` 綁「規則前端」、`/api/` 綁「規則後端」；入口為根網址時兩條規則都會展開
   const site = (await (await page.request.get(`/api/nginx-sites/${ids.site}`)).json()) as { host: { id: number } }
   const tunnels = (await (await page.request.get('/api/tunnels')).json()) as { id: number; name: string }[]
   const tunnel = tunnels.find((t) => t.name === '規則 Tunnel') ?? (await apiPost(page, '/api/tunnels', { name: '規則 Tunnel', connectors: [{ device_id: site.host.id }] }))
-  const detail = (await (await page.request.get(`/api/tunnels/${tunnel.id}`)).json()) as { hostnames: { hostname: string }[] }
-  const existing = new Set(detail.hostnames.map((h) => h.hostname))
-  const hostnames: [string, number | null][] = [
-    ['rules-conflict.example.com', ids.api],
-    ['rules-root.example.com', null],
-  ]
-  for (const [hostname, service] of hostnames) {
-    if (existing.has(hostname)) continue
-    await apiPost(page, `/api/tunnels/${tunnel.id}/hostnames`, {
-      hostname,
-      internal_address: 'http://192.168.50.81:80',
-      nginx_site_id: ids.site,
-      service_id: service,
-    })
-  }
+  const url = 'https://rules-tunnel.example.com/'
+  const response = await page.request.post('/api/access-endpoints', {
+    data: { url, routes: [{ scope: 'external', method: 'tunnel_nginx', tunnel_id: tunnel.id, nginx_site_id: ids.site, internal_address: 'http://192.168.50.81:80' }] },
+  })
+  expect([201, 409]).toContain(response.status())
 
   await page.goto(`/tunnels/${tunnel.id}`)
-  const entry = (hostname: string) => page.getByTestId('hostname-list').locator('> li').filter({ hasText: hostname })
-
-  const conflict = entry('rules-conflict.example.com')
-  await expect(conflict.getByTestId('exposure-path').locator('li')).toHaveText(['rules-conflict.example.com', '規則 Tunnel', 'Nginx rules.example.com', '規則後端', '規則主機'])
-  await expect(conflict.getByTestId('path-review')).toHaveText('Nginx 根路徑 / 指向「規則前端」，與此公開網址指定的服務不同，待核對')
-
-  const root = entry('rules-root.example.com')
-  await expect(root.getByTestId('exposure-path').locator('li')).toHaveText(['rules-root.example.com', '規則 Tunnel', 'Nginx rules.example.com', '規則前端', '規則主機'])
-  await expect(root.getByTestId('path-review')).toHaveCount(0)
+  const entry = page.getByTestId('hostname-list').locator('> li').filter({ hasText: url })
+  const paths = entry.getByTestId('exposure-path')
+  await expect(paths).toHaveCount(2)
+  await expect(paths.nth(0).locator('li')).toHaveText([url, '規則 Tunnel', 'Nginx rules.example.com', '/', '規則前端', '規則主機'])
+  await expect(paths.nth(1).locator('li')).toHaveText([`${url}api/`, '規則 Tunnel', 'Nginx rules.example.com', '/api/', '規則後端', '規則主機'])
+  await entry.getByRole('link', { name: '管理網址' }).click()
+  await expect(page).toHaveURL(/\/access\/\d+$/)
 })

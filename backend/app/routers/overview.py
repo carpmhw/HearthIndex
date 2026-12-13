@@ -5,11 +5,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import Attachment, NginxSite, Service, Tunnel, TunnelConnector
+from app.models import AccessRoute, Attachment, NginxSite, Service, Tunnel, TunnelConnector
 from app.routers.attachments import AttachmentOut, attachment_out
 from app.routers.devices import device_detail, load_device
 from app.routers.services import ServiceOut, service_out
 from app.schemas import DeviceDetailOut, Ref
+from app.services.access import service_access_map
 
 router = APIRouter(tags=["devices"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -21,7 +22,8 @@ class HostedService(ServiceOut):
 
 
 class HostedTunnel(Ref):
-    hostname_count: int
+    # 經過此通道的存取路徑數
+    route_count: int
 
 
 class HostedSite(Ref):
@@ -63,14 +65,25 @@ def device_overview(device_id: int, db: DbSession) -> DeviceOverviewOut:
     files = db.scalars(
         select(Attachment).where(Attachment.device_id == device_id).order_by(Attachment.uploaded_at)
     ).all()
+    access_map = service_access_map(db)
     return DeviceOverviewOut(
         **detail.model_dump(),
         services=[
-            HostedService(**service_out(db, s).model_dump(), on_child=s.host_device_id != device_id)
+            HostedService(
+                **service_out(db, s, access_map).model_dump(),
+                on_child=s.host_device_id != device_id,
+            )
             for s in services
         ],
         tunnels=[
-            HostedTunnel(id=t.id, name=t.name, hostname_count=len(t.hostnames)) for t in tunnels
+            HostedTunnel(
+                id=t.id,
+                name=t.name,
+                route_count=len(
+                    db.scalars(select(AccessRoute.id).where(AccessRoute.tunnel_id == t.id)).all()
+                ),
+            )
+            for t in tunnels
         ],
         nginx_sites=[
             HostedSite(id=s.id, name=s.server_name, listen_port=s.listen_port) for s in sites

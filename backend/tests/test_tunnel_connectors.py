@@ -192,10 +192,20 @@ def _overview_tunnels(client, device):
 def test_two_hosts_follow_connector_changes(client, hosts):
     mini, nas = hosts["mini"], hosts["nas"]
     tunnel = _create(client, [{"device_id": mini["id"]}]).json()
-    client.post(
-        f"/api/tunnels/{tunnel['id']}/hostnames",
-        json={"hostname": "home.example.com", "internal_address": "http://localhost:80"},
-    )
+    endpoint = client.post(
+        "/api/access-endpoints",
+        json={
+            "url": "https://home.example.com",
+            "routes": [
+                {
+                    "scope": "external",
+                    "method": "tunnel",
+                    "tunnel_id": tunnel["id"],
+                    "internal_address": "http://localhost:80",
+                }
+            ],
+        },
+    ).json()
     client.post(f"/api/tunnels/{tunnel['id']}/snapshots", json={"content": "tunnel: home"})
     original = tunnel["connectors"][0]["id"]
     assert [t["name"] for t in _overview_tunnels(client, mini)] == ["home"]
@@ -212,9 +222,7 @@ def test_two_hosts_follow_connector_changes(client, hosts):
         ],
     )
     assert [t["name"] for t in _overview_tunnels(client, mini)] == ["home"]
-    assert [(t["name"], t["hostname_count"]) for t in _overview_tunnels(client, nas)] == [
-        ("home", 1)
-    ]
+    assert [(t["name"], t["route_count"]) for t in _overview_tunnels(client, nas)] == [("home", 1)]
 
     # 移除原 Connector：原主機不再反查，可以刪除；網址與快照不變
     current = client.get(f"/api/tunnels/{tunnel['id']}").json()["connectors"]
@@ -230,7 +238,7 @@ def test_two_hosts_follow_connector_changes(client, hosts):
     assert _overview_tunnels(client, mini) == []
     assert client.delete(f"/api/devices/{mini['id']}").status_code == 204
     after = client.get(f"/api/tunnels/{tunnel['id']}").json()
-    assert [h["hostname"] for h in after["hostnames"]] == ["home.example.com"]
+    assert [r["url"] for r in after["routes"]] == ["https://home.example.com/"]
     assert len(client.get(f"/api/tunnels/{tunnel['id']}/snapshots").json()) == 1
 
     # 仍有部署的主機不能刪除，參照者列出通道（同通道只列一次）
@@ -240,7 +248,9 @@ def test_two_hosts_follow_connector_changes(client, hosts):
         {"kind": "Tunnel Connector", "id": tunnel["id"], "name": "home"}
     ]
 
-    # 刪除通道連帶刪除 Connector，主機保留且可刪除
+    # 解除存取網址的參照後，刪除通道連帶刪除 Connector，主機保留且可刪除
+    assert client.delete(f"/api/tunnels/{tunnel['id']}").status_code == 409
+    client.delete(f"/api/access-endpoints/{endpoint['id']}")
     assert client.delete(f"/api/tunnels/{tunnel['id']}").status_code == 204
     assert client.get(f"/api/devices/{nas['id']}").status_code == 200
     assert client.get("/api/export/json").json()["tables"]["tunnel_connectors"] == []

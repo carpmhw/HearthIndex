@@ -14,6 +14,7 @@ import {
   HardwareChipOutline,
   HelpCircleOutline,
   HomeOutline,
+  LinkOutline,
   LogOutOutline,
   MoonOutline,
   NotificationsOutline,
@@ -61,6 +62,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: '服務',
     items: [
       { to: '/services', label: '服務', icon: CubeOutline },
+      { to: '/access', label: '存取網址', icon: LinkOutline },
       { to: '/nginx-sites', label: 'Nginx 站台', icon: SwapHorizontalOutline },
       { to: '/tunnels', label: 'Cloudflare Tunnel', icon: CloudOutline },
     ],

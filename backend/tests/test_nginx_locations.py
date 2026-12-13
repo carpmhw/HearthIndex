@@ -199,28 +199,6 @@ def test_upstream_suggestions_list_every_host_ip(client, stack):
 # ── 反查、刪除保護、Tunnel 路徑與關聯圖 ──
 
 
-def _hostname(client, stack, hostname, **fields):
-    tunnel = client.post(
-        "/api/tunnels",
-        json={"name": f"t-{hostname}", "connectors": [{"device_id": stack["nas"]["id"]}]},
-    ).json()
-    response = client.post(
-        f"/api/tunnels/{tunnel['id']}/hostnames",
-        json={
-            "hostname": hostname,
-            "internal_address": "http://192.168.50.31:443",
-            "nginx_site_id": stack["site"]["id"],
-            **fields,
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()
-
-
-def _path(client, hostname):
-    return client.get(f"/api/tunnel-hostnames/{hostname['id']}/path").json()
-
-
 def test_reverse_proxy_lists_only_bound_locations(client, stack):
     site = stack["site"]["id"]
     _add(client, site, path="/", service_id=stack["web"]["id"])
@@ -248,48 +226,6 @@ def test_service_bound_by_location_cannot_be_deleted(client, stack):
         json={"path": "/", "service_id": stack["api"]["id"]},
     )
     assert client.delete(f"/api/services/{stack['web']['id']}").status_code == 204
-
-
-def test_tunnel_path_uses_only_root_location(client, stack):
-    site = stack["site"]["id"]
-    _add(client, site, path="/api/", service_id=stack["api"]["id"])
-    record = _hostname(client, stack, "home.example.com")
-    # 沒有根路徑規則：不從子路徑任取服務
-    assert [p["kind"] for p in _path(client, record)] == ["hostname", "tunnel", "nginx_site"]
-    _add(client, site, path="/", service_id=stack["web"]["id"])
-    path = _path(client, record)
-    assert [p["label"] for p in path][3:] == ["前端", "VM-1"]
-    assert path[3]["note"] is None
-
-
-def test_manual_hostname_service_kept_and_conflict_flagged(client, stack):
-    site = stack["site"]["id"]
-    _add(client, site, path="/", service_id=stack["web"]["id"])
-    record = _hostname(client, stack, "api.example.com", service_id=stack["api"]["id"])
-    path = _path(client, record)
-    service = next(p for p in path if p["kind"] == "service")
-    assert service["label"] == "後端"
-    assert "待核對" in service["note"]
-    # 舊的手選服務不被覆寫
-    tunnel = client.get(f"/api/tunnels/{record['tunnel_id']}").json()
-    assert tunnel["hostnames"][0]["service"]["id"] == stack["api"]["id"]
-
-    graph = client.get("/api/graphs/exposure").json()
-    edge = next(
-        e
-        for e in graph["edges"]
-        if e["source"] == f"nginx_site:{site}" and e["target"] == f"service:{stack['api']['id']}"
-    )
-    assert edge["label"] == "待核對"
-    # 根路徑的前端不會因此被連到這個公開網址
-    assert not any(e["target"] == f"service:{stack['web']['id']}" for e in graph["edges"])
-
-
-def test_matching_service_has_no_conflict(client, stack):
-    _add(client, stack["site"]["id"], path="/", service_id=stack["web"]["id"])
-    record = _hostname(client, stack, "home.example.com", service_id=stack["web"]["id"])
-    service = next(p for p in _path(client, record) if p["kind"] == "service")
-    assert service["note"] is None
 
 
 def test_export_includes_locations(client, stack):

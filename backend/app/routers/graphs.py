@@ -7,11 +7,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db
 from app.icons import DeviceIcon
-from app.models import Device, DeviceType, Interface, IpAssignment, Network, Service, TunnelHostname
+from app.models import Device, DeviceType, Interface, IpAssignment, Network, Service
 from app.schemas import Ref, device_icon
 from app.services import addressing
+from app.services.access import load_routes, route_targets, route_url
 from app.services.devices import INACTIVE_STATUSES
-from app.services.nginx_routing import hostname_target
 
 router = APIRouter(prefix="/graphs", tags=["graphs"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -151,32 +151,37 @@ def _hosts(db: Session, b: _Builder) -> None:
         b.edge(b.device(devices[service.host_device_id]), b.service(service))
 
 
-# 對外路徑圖：公開網址 → Tunnel → Nginx（若有）→ 服務 → 主機；直接開 Port 的服務為「網址 → 服務」。
-# 服務與 Tunnel 路徑共用解析；手選服務與根路徑規則不一致時，連線標示「待核對」。
+# 存取路徑圖：網址 → Tunnel（若有）→ Nginx 站台（若有）→ 服務 → 主機，與服務摘要、Tunnel 追蹤共用解析。
+# 網址到第一段的連線標示內網／外網；經站台時站台到服務的連線標示匹配的 Location 路徑。
+# 規則未綁服務或只填位址時停在已知的最後一段；待確認紀錄不是路徑，不畫入。
 def _exposure(db: Session, b: _Builder) -> None:
-    for record in db.scalars(select(TunnelHostname).order_by(TunnelHostname.hostname)):
-        hostname = b.node(
+    scope_labels = {"internal": "內網", "external": "外網"}
+    routes = sorted(load_routes(db), key=lambda r: (route_url(r), r.id))
+    for route in routes:
+        endpoint = b.node(
             GraphNode(
-                id=f"hostname:{record.id}",
-                kind="hostname",
-                label=record.hostname,
-                sublabel="Access 保護" if record.access_protected else None,
-                link=f"/tunnels/{record.tunnel_id}",
+                id=f"endpoint:{route.endpoint_id}",
+                kind="url",
+                label=route_url(route),
+                sublabel="Access 保護" if route.access_protected else None,
+                link=f"/access/{route.endpoint_id}",
             )
         )
-        tunnel = b.node(
-            GraphNode(
-                id=f"tunnel:{record.tunnel_id}",
-                kind="tunnel",
-                label=record.tunnel.name,
-                sublabel="Tunnel",
-                link=f"/tunnels/{record.tunnel_id}",
+        previous, label = endpoint, scope_labels[route.scope]
+        if route.tunnel is not None:
+            tunnel = b.node(
+                GraphNode(
+                    id=f"tunnel:{route.tunnel.id}",
+                    kind="tunnel",
+                    label=route.tunnel.name,
+                    sublabel="Tunnel",
+                    link=f"/tunnels/{route.tunnel.id}",
+                )
             )
-        )
-        b.edge(hostname, tunnel)
-        previous = tunnel
-        site = record.nginx_site
-        if site is not None:
+            b.edge(previous, tunnel, label)
+            previous, label = tunnel, None
+        if route.nginx_site is not None:
+            site = route.nginx_site
             site_id = b.node(
                 GraphNode(
                     id=f"nginx_site:{site.id}",
@@ -186,29 +191,14 @@ def _exposure(db: Session, b: _Builder) -> None:
                     link=f"/nginx-sites/{site.id}",
                 )
             )
-            b.edge(previous, site_id)
-            previous = site_id
-        target = hostname_target(record)
-        if target.service is not None:
+            b.edge(previous, site_id, label)
+            previous, label = site_id, None
+        for target in route_targets(route):
+            if target.service is None:
+                continue
             service_id = b.service(target.service)
-            b.edge(previous, service_id, "待核對" if target.conflict else None)
+            b.edge(previous, service_id, target.location.path if target.location else label)
             b.edge(service_id, b.device(target.service.host))
-    direct = db.scalars(select(Service).where(Service.exposure == "direct_port"))
-    for service in direct:
-        if not service.direct_public_url:
-            continue
-        url = b.node(
-            GraphNode(
-                id=f"url:{service.id}",
-                kind="url",
-                label=service.direct_public_url,
-                sublabel="直接開 Port",
-                link=f"/services/{service.id}",
-            )
-        )
-        service_id = b.service(service)
-        b.edge(url, service_id)
-        b.edge(service_id, b.device(service.host))
 
 
 # 供電圖：UPS → 以其為供電來源的設備。

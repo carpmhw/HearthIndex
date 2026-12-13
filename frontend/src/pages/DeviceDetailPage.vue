@@ -18,7 +18,9 @@ import {
   CONNECTION_LABELS,
   IP_KIND_LABELS,
   MISSING_LABELS,
-  EXPOSURE_LABELS,
+  ACCESS_SCOPE_LABELS,
+  ROUTE_METHOD_LABELS,
+  ROUTE_SCOPE_LABELS,
   RENEWAL_KIND_LABELS,
   STATUS_LABELS,
   formatBytes,
@@ -402,12 +404,11 @@ function deleteAssignment(target: Assignment) {
               <RouterLink :to="`/services/${s.id}`" class="strong">{{ s.name }}</RouterLink>
               <span v-if="s.on_child" class="muted">（於 <RouterLink :to="`/devices/${s.host.id}`">{{ s.host.name }}</RouterLink>）</span>
               <span v-if="s.port" class="muted">:{{ s.port }}</span>
-              <NTag size="small" :bordered="false">{{ EXPOSURE_LABELS[s.exposure] }}</NTag>
+              <NTag size="small" :bordered="false">{{ ACCESS_SCOPE_LABELS[s.access.scope] }}</NTag>
             </div>
-            <div v-for="u in s.public_urls" :key="u.hostname_id" class="muted small">
-              <a :href="`https://${u.hostname}`" target="_blank" rel="noopener">{{ u.hostname }}</a>（Tunnel <RouterLink :to="`/tunnels/${u.tunnel_id}`">{{ u.tunnel_name }}</RouterLink>）
+            <div v-for="e in s.access.entries" :key="`${e.route_id}-${e.url}`" class="muted small">
+              <a :href="e.url" target="_blank" rel="noopener">{{ e.url }}</a>（{{ ROUTE_SCOPE_LABELS[e.scope] }}・{{ ROUTE_METHOD_LABELS[e.method] }}<template v-if="e.tunnel">・Tunnel <RouterLink :to="`/tunnels/${e.tunnel.id}`">{{ e.tunnel.name }}</RouterLink></template>）
             </div>
-            <div v-if="s.direct_public_url" class="muted small">{{ s.direct_public_url }}（直接開 Port）</div>
             <div v-for="p in s.reverse_proxies" :key="p.id" class="muted small">反向代理 <RouterLink :to="`/nginx-sites/${p.id}`">{{ p.server_name }}:{{ p.listen_port }}</RouterLink></div>
           </li>
         </ul>
@@ -472,7 +473,7 @@ function deleteAssignment(target: Assignment) {
         <summary><h2 class="section-title">Tunnel 與 Nginx</h2><span class="count">{{ device.tunnels.length + device.nginx_sites.length || '無' }}</span></summary>
         <p v-if="device.tunnels.length + device.nginx_sites.length === 0" class="muted empty-note">尚無相關紀錄。</p>
         <ul class="plain">
-          <li v-for="t in device.tunnels" :key="`t${t.id}`">cloudflared <RouterLink :to="`/tunnels/${t.id}`">{{ t.name }}</RouterLink><span class="muted">{{ t.hostname_count }} 個公開網址</span></li>
+          <li v-for="t in device.tunnels" :key="`t${t.id}`">cloudflared <RouterLink :to="`/tunnels/${t.id}`">{{ t.name }}</RouterLink><span class="muted">{{ t.route_count }} 條存取路徑</span></li>
           <li v-for="n in device.nginx_sites" :key="`n${n.id}`">Nginx <RouterLink :to="`/nginx-sites/${n.id}`">{{ n.name }}:{{ n.listen_port }}</RouterLink></li>
         </ul>
       </details>

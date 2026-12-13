@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, get_or_404
 from app.errors import AppError
-from app.models import Device, NginxLocation, NginxSite, Service, TunnelHostname
+from app.models import AccessReview, AccessRoute, Device, NginxLocation, NginxSite, Service
 from app.schemas import OptionalAddress, OptionalLongText, OptionalText, Ref
 from app.services import snapshots
+from app.services.access import access_references
 from app.services.secrets_guard import ensure_no_secret
 
 router = APIRouter(prefix="/nginx-sites", tags=["nginx"])
@@ -170,19 +171,17 @@ def update_site(site_id: int, body: NginxSiteIn, db: DbSession) -> NginxSiteOut:
     return site_out(db, site)
 
 
-# 刪除站台連同其快照與 Location 規則（規則以 CASCADE 隨站台刪除）；仍被 Tunnel 公開網址設為「經由」時拒絕。
+# 刪除站台連同其快照與 Location 規則（規則以 CASCADE 隨站台刪除），服務不受影響；
+# 仍被任何存取路徑（含只在內網直接經 Nginx 的路徑）或待確認紀錄參照時拒絕並列出網址。
 @router.delete("/{site_id}", status_code=204)
 def delete_site(site_id: int, db: DbSession) -> None:
     site = get_or_404(db, NginxSite, site_id, "Nginx 站台")
-    via = db.scalars(select(TunnelHostname).where(TunnelHostname.nginx_site_id == site_id)).all()
-    if via:
-        names = "、".join(h.hostname for h in via)
-        raise AppError(
-            409,
-            "site_referenced",
-            f"仍被公開網址經由：{names}",
-            conflicts=[{"kind": "公開網址", "id": h.id, "name": h.hostname} for h in via],
-        )
+    conflicts = access_references(
+        db, AccessRoute.nginx_site_id, AccessReview.nginx_site_id, site_id
+    )
+    if conflicts:
+        names = "、".join(c["name"] for c in conflicts)
+        raise AppError(409, "site_referenced", f"仍被存取網址使用：{names}", conflicts=conflicts)
     snapshots.delete_all(db, OWNER, site_id)
     db.delete(site)
     db.commit()

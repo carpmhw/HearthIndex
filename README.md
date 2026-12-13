@@ -35,10 +35,11 @@ HearthIndex 取代原本分散在好幾個分頁的 Excel：設備、網卡與 M
 - 在線／離線狀態，以及保留 IP 未生效的「IP 異常」
 - 保固、UPS 電池、網域、VPS、憑證、訂閱的到期提醒，透過 Telegram 推播，支援靜音時段
 
-**服務與對外路徑**
-- 服務、Nginx 站台、Cloudflare Tunnel 紀錄，可貼上設定內容並保留每次修改的版本
-- 從公開網址一路追到實體主機：公開網址 → Tunnel → Nginx → 服務 → VM → Proxmox
-- 自動產生的關聯圖：主機架構、對外路徑、供電、網段配置、實體接線
+**服務與存取路徑**
+- 服務、Nginx 站台（多條 Location）、Cloudflare Tunnel（多台 Connector）紀錄，可貼上設定內容並保留每次修改的版本
+- 存取網址集中管理內網與外網入口，同一網址可有多條路徑（Split DNS），服務的對外範圍由路徑推導
+- 從存取網址一路追到實體主機：網址 → Tunnel → Nginx → Location → 服務 → VM → Proxmox
+- 自動產生的關聯圖：主機架構、存取路徑、供電、網段配置、實體接線
 
 **資料進出**
 - 匯入既有 Excel（先預覽、標示衝突，確認後才寫入）
@@ -145,7 +146,51 @@ Telegram 憑證只從環境變數讀取，不會寫入資料庫，也不會出�
 
 ### 服務、Nginx 與 Cloudflare Tunnel
 
-服務、Nginx 站台與 Tunnel 都是手動紀錄。輸入公開網址的內部位址時，系統會建議經由哪個 Nginx 站台，並串出到實體主機的完整路徑；設備詳細頁與「關聯圖」也會顯示這些關係。
+服務、Nginx 站台、Tunnel 與存取網址都是手動紀錄。服務的對外範圍與連線方式不再手填，而是由「存取網址」的路徑推導；設備詳細頁與「關聯圖」也會顯示這些關係。
+
+#### 存取網址
+
+側欄的「存取網址」集中管理內網與外網的 HTTP／HTTPS 入口。一個網址（協定＋網域或 IP＋Port＋路徑）只登記一次，底下可以有多條**路徑**，各自記錄：
+
+- **網路**：內網或外網。
+- **連線方式**：直接連線（選服務及／或內部位址）、Nginx（選站台）、Tunnel（選通道與 cloudflared 轉送的內部位址，可選服務）、Tunnel + Nginx（選通道、內部位址與站台）。經過站台時，服務一律由站台的 Location 規則決定，不另外指定。
+- **DNS 代管**（網域才有）：Cloudflare、內部 DNS、其他或不詳。Cloudflare DNS 的直接連線與 Nginx 還要選橘雲（Proxy）或灰雲（僅 DNS）；Tunnel 一律經 Cloudflare，沒有灰雲選項。DNS 代管只是紀錄，不會被當成 Tunnel 或代理。
+- **Cloudflare Access 保護**（網域才有）與備註。
+
+網址會正規化：協定與網域轉小寫、補上預設 Port，路徑區分大小寫並保留結尾斜線，所以 `https://App.example.com` 與 `https://app.example.com:443/` 是同一個網址；不接受帳密、查詢字串與 `#`。新增等價網址時會提示既有紀錄，可直接把路徑加到既有網址。清單可依網址、服務、站台或 Tunnel 名稱搜尋，每個網址都能複製或另開。刪除網址只會連帶刪除它的路徑；仍被路徑或待確認紀錄使用的服務、站台與 Tunnel 不能刪除。
+
+服務頁依路徑顯示「未設定存取網址／僅內網／僅外網／內外網皆可」與所有連線方式；「未設定」只代表還沒登記，不代表不對外。服務清單可依**存取範圍**（未設定、內網可達、外網可達、內外網皆可）與**連線方式**（直接連線、經 Nginx、經 Tunnel；後兩者都包含 Tunnel + Nginx）篩選，兩者同時選時必須是同一條路徑同時符合。
+
+服務的主機有已配置 IP 且服務有 Port 時，服務頁會提供**內網網址建議**：選 IP、可改協定、Port 與路徑並預覽完整網址，按「確認建立」才會新增；略過不會寫入任何資料，已經有的內網直接連線不會再被建議。若同一網址已有外網紀錄，確認後會沿用該網址新增內網路徑。
+
+**範例：主頁與 API 分在不同路徑**。站台 `app.example.com` 的 Location `/` 指向前端、`/api/` 指向後端，登記網址 `https://app.example.com/` 經此站台後：
+
+- 前端的存取網址是 `https://app.example.com/`，後端是 `https://app.example.com/api/`（入口底下更具體的 Location 會展開成子網址）。
+- 若只登記 `https://app.example.com/api/`，則以最長前綴比對到 `/api/`，前端不會被列為這個入口的目標。
+- 只填 upstream 位址、沒有綁服務的 Location，追蹤會停在站台，不猜測服務。
+
+**範例：主頁與 API 分在不同網域**。`https://www.example.com/` 與 `https://api.example.com/` 各自用路徑指向同一個服務時，服務會列出兩個網址與各自的連線方式，用任一網域都搜尋得到。
+
+**範例：Split DNS**。同一個 `https://home.example.com/`，內網 DNS 直接解析到 Nginx，外網經 Cloudflare Tunnel 再到 Nginx：只建立一個網址，加兩條路徑——內網「Nginx」選站台，外網「Tunnel + Nginx」選通道、內部位址 `http://192.168.50.10:80` 與站台（輸入內部位址時會建議匹配的站台）。服務顯示「內外網皆可」；刪除外網路徑後變成「僅內網」。
+
+API 範例：
+
+```bash
+# 新增網址並同時建立兩條路徑（任何一條不合法就整筆不寫入）
+curl -b cookies.txt -X POST http://localhost:8470/api/access-endpoints \
+  -H 'Content-Type: application/json' \
+  -d '{"url": "https://home.example.com", "routes": [
+        {"scope": "internal", "method": "nginx", "nginx_site_id": 3},
+        {"scope": "external", "method": "tunnel_nginx", "tunnel_id": 1,
+         "nginx_site_id": 3, "internal_address": "http://192.168.50.10:80",
+         "dns_provider": "cloudflare", "access_protected": true}]}'
+
+# 某條路徑實際抵達的位置（每個目標一列：網址 → Tunnel → 站台 → Location → 服務 → 主機）
+curl -b cookies.txt http://localhost:8470/api/access-routes/5/path
+
+# 外網可達且經 Tunnel 的服務
+curl -b cookies.txt 'http://localhost:8470/api/services?scope=external&via=tunnel'
+```
 
 #### Nginx Location 規則
 
@@ -157,7 +202,7 @@ Telegram 憑證只從環境變數讀取，不會寫入資料庫，也不會出�
 
 位址與服務至少要填一項。服務頁的「反向代理」只列出明確綁定該服務的規則，只填位址的規則不會被猜成某個服務。
 
-**根路徑 `/`** 有特別的用途：公開網址經由此站台、但沒有自己選服務時，對外路徑與關聯圖只用 `/` 規則的服務，不會從 `/api/` 等子路徑任選一條。公開網址自己選的服務與 `/` 規則的服務不同時，對外路徑會標示「待核對」，但保留原本的選擇。從舊版升級時，原本設定了 upstream 服務的站台會轉成一條只有服務、沒有位址的 `/` 規則。
+存取網址經過站台時，依網址路徑做最長前綴比對，並展開入口底下更具體的規則（見上方「主頁與 API」範例）。從舊版升級時，原本設定了 upstream 服務的站台會轉成一條只有服務、沒有位址的 `/` 規則。
 
 API 範例（需先登入取得 session cookie）：
 
@@ -186,10 +231,11 @@ Tunnel 記錄通道本身：名稱、Tunnel ID（選填，UUID 格式，不可�
 
 - 每條通道至少要有一台 Connector，最後一台不能移除。
 - 從本機 config.yml 切回 Dashboard 時，會先詢問是否清除已填的設定檔路徑，取消則維持原設定方式。
-- 設備詳細頁會列出部署在該設備上的通道；仍有 Connector 的設備不能刪除。刪除通道會一併刪除它的 Connector，設備不受影響。
+- 設備詳細頁會列出部署在該設備上的通道；仍有 Connector 的設備不能刪除。
+- Tunnel 詳細頁列出經過此通道的存取網址與完整追蹤，可帶入此通道新增存取網址。仍有存取網址使用的通道不能刪除；解除後刪除會一併刪除它的 Connector 與設定版本，設備與網址不受影響。
 
 > [!IMPORTANT]
-> **從舊版升級**：每條通道原本的執行主機與安裝方式會轉成第一台 Connector，通道 ID、公開網址、備註與設定版本都保留。舊版的「憑證存放位置」欄位會**直接刪除**，不會搬到備註或其他欄位；若仍需要這些紀錄，請在升級前另外抄下。這項移除無法還原，降版只能還原第一台 Connector 的主機，要完整回復請使用升級前備份的資料目錄與映像。
+> **從舊版升級**：每條通道原本的執行主機與安裝方式會轉成第一台 Connector，通道 ID、網址、備註與設定版本都保留。舊版的「憑證存放位置」欄位會**直接刪除**，不會搬到備註或其他欄位；若仍需要這些紀錄，請在升級前另外抄下。這項移除無法還原，降版只能還原第一台 Connector 的主機，要完整回復請使用升級前備份的資料目錄與映像。
 
 Tunnel 與 Nginx 的設定內容可以貼上存檔，每次修改保留一個版本並可檢視差異，但系統**不保存任何機密**。存檔前會檢查並拒絕：
 
@@ -212,6 +258,40 @@ Tunnel 與 Nginx 的設定內容可以貼上存檔，每次修改保留一個版
 
 - **JSON** 或 **CSV（zip）**：所有資料表，包含附件清單，但不含檔案本身。
 - **全部附件（zip）**：依設備分資料夾，同名檔案自動加上序號。
+
+#### 升級到存取網址版本前的備份與回退
+
+這個版本把 Tunnel 的公開網址與服務手填的「對外方式／直接公開網址」轉成獨立的**存取網址與路徑**，轉換後舊的公開網址表與服務欄位會移除。轉換規則：
+
+- 每個 Tunnel 公開網址成為 `https://<主機名稱>/` 的外網路徑，保留通道、經由的 Nginx 站台、手選的服務、內部位址、Access 保護與備註；DNS 代管記為「不詳」。
+- 服務的直接公開網址成為外網直接連線；與 Tunnel 公開網址等價的網址合併成同一個入口，各自保留路徑。
+- 無法唯一判斷的舊紀錄不會被猜測，而是列為**待確認紀錄**，保留原值與參照，核對後再轉成路徑：
+  - 公開網址手選的服務與經由站台的根路徑 `/` 規則指向不同服務（衝突）。
+  - 主機名稱或直接公開網址無法成為網址（例如萬用字元、含帳密或查詢字串）。
+  - 宣告「直接開 Port」卻沒有網址，或宣告「經 Tunnel」卻沒有任何公開網址指向它。
+- 原本「不對外」且沒有任何網址的服務，升級後顯示「未設定存取網址」。
+
+升級步驟：
+
+```bash
+docker compose stop hearthindex
+# 備份整個資料目錄（資料庫與附件）；--volumes-from 直接取用容器掛載的 volume，不必知道 Compose 加上的名稱前綴
+docker run --rm --volumes-from hearthindex -v "$PWD":/backup alpine \
+  tar czf /backup/hearthindex-before-access.tgz -C /data .
+# 重建會覆蓋 hearthindex:latest，先替目前的映像另加標籤以便回退
+docker tag hearthindex:latest hearthindex:before-access
+docker compose up -d --build
+```
+
+回退時不要只換回舊映像：多條路徑、內網路徑與待確認紀錄無法以舊結構表示，降版會遺失資料。請停止容器、把備份還原回 volume，再以升級前的映像啟動：
+
+```bash
+docker compose stop hearthindex
+docker run --rm --volumes-from hearthindex -v "$PWD":/backup alpine \
+  sh -c 'rm -rf /data/* && tar xzf /backup/hearthindex-before-access.tgz -C /data'
+docker tag hearthindex:before-access hearthindex:latest
+docker compose up -d --no-build
+```
 
 ### 忘記密碼
 
