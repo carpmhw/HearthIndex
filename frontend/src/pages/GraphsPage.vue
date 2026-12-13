@@ -7,12 +7,14 @@ import GraphView from '../components/GraphView.vue'
 import { useIsMobile } from '../composables/useIsMobile'
 import { flattenGraph } from '../utils/graphTree'
 
-type Kind = 'hosts' | 'exposure' | 'power' | 'zones' | 'wiring'
+type Kind = 'hosts' | 'exposure' | 'dependencies' | 'power' | 'zones' | 'wiring'
 
 const props = defineProps<{ kind: string }>()
 const router = useRouter()
 const graph = ref<Schemas['GraphOut'] | null>(null)
 const includeRetired = ref(false)
+// 存取圖是否沿服務關聯顯示一般依賴、採集、閘道與共用網路；代理轉發一律顯示。預設關閉，避免把依賴看成入口
+const includeDependencies = ref(false)
 const isMobile = useIsMobile()
 // 手機可把節點圖切成階層清單；兩者用同一份圖資料
 const display = ref<'graph' | 'list'>('graph')
@@ -22,6 +24,7 @@ const focus = ref<string | null>(null)
 const KINDS: { value: Kind; label: string; hint: string }[] = [
   { value: 'hosts', label: '主機架構', hint: '實體主機 → VM／LXC → 服務' },
   { value: 'exposure', label: '存取路徑', hint: '存取網址 →（橘雲 Proxy）→ Tunnel → Nginx → Location → 服務 → 主機，內網與外網分開標示；虛線為 Tunnel 的 Connector 部署' },
+  { value: 'dependencies', label: '服務依賴', hint: '來源服務 → 被使用的服務，箭頭為登記的方向；同名服務以主機區分，共用網路由 Docker 設定帶入' },
   { value: 'power', label: '供電', hint: 'UPS → 接在上面的設備' },
   { value: 'zones', label: '網段配置', hint: '各分區的 IP 使用量，點擊查看 IP 總覽' },
   { value: 'wiring', label: '實體接線', hint: '路由器 → 交換器／AP → 設備（含 Port）' },
@@ -32,11 +35,26 @@ const current = computed(() => KINDS.find((k) => k.value === props.kind) ?? KIND
 async function load() {
   graph.value = null
   graph.value = await unwrap(
-    api.GET('/api/graphs/{kind}', { params: { path: { kind: current.value.value }, query: { include_retired: includeRetired.value } } }),
+    api.GET('/api/graphs/{kind}', {
+      params: { path: { kind: current.value.value }, query: { include_retired: includeRetired.value, include_dependencies: includeDependencies.value } },
+    }),
   )
 }
 
-watch([() => props.kind, includeRetired], load, { immediate: true })
+watch([() => props.kind, includeRetired, includeDependencies], load, { immediate: true })
+
+// 圖例：線型與 GraphView 的連線樣式相同；存取圖另有 Connector 部署
+const LEGEND: { semantic: string; label: string }[] = [
+  { semantic: 'proxy', label: '代理轉發' },
+  { semantic: 'publish', label: '入站發布' },
+  { semantic: 'scrape', label: '監控採集' },
+  { semantic: 'dependency', label: '一般依賴' },
+  { semantic: 'shared_network', label: '共用網路' },
+  { semantic: 'gateway', label: '出站閘道' },
+]
+const legend = computed(() =>
+  current.value.value === 'exposure' ? [{ semantic: 'flow', label: '存取路徑' }, { semantic: 'deploy', label: 'Connector 部署' }, ...LEGEND] : current.value.value === 'dependencies' ? LEGEND : [],
+)
 watch(
   () => props.kind,
   () => (focus.value = null),
@@ -80,9 +98,13 @@ const zoneGroups = computed(() => {
           <NRadioButton v-for="k in KINDS" :key="k.value" :value="k.value" :label="k.label" />
         </NRadioGroup>
       </div>
-      <label v-if="current.value !== 'zones'" class="toggle"><NSwitch v-model:value="includeRetired" size="small" aria-label="顯示已淘汰／已轉出" />顯示已淘汰／已轉出</label>
+      <label v-if="current.value === 'exposure'" class="toggle"><NSwitch v-model:value="includeDependencies" size="small" aria-label="顯示服務依賴" />顯示服務依賴</label>
+      <label v-if="current.value !== 'zones' && current.value !== 'dependencies'" class="toggle"><NSwitch v-model:value="includeRetired" size="small" aria-label="顯示已淘汰／已轉出" />顯示已淘汰／已轉出</label>
     </div>
     <p class="muted">{{ current.hint }}。由現有資料自動產生，點節點可前往詳細頁。</p>
+    <ul v-if="legend.length" class="legend" aria-label="圖例" data-testid="graph-legend">
+      <li v-for="item in legend" :key="item.semantic"><span class="swatch" :class="`swatch-${item.semantic}`" aria-hidden="true" />{{ item.label }}</li>
+    </ul>
 
     <NSkeleton v-if="!graph" height="420px" />
     <template v-else-if="current.value === 'zones'">
@@ -129,6 +151,58 @@ const zoneGroups = computed(() => {
 </template>
 
 <style scoped>
+/* 圖例：以與連線相同的顏色與線型示意，文字說明語意；箭頭方向即登記的使用方向 */
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: var(--text-sm);
+  color: var(--ink-soft);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  width: 28px;
+  border-top: 2px solid var(--ink-soft);
+}
+
+.swatch-deploy {
+  border-top-style: dashed;
+}
+
+.swatch-proxy {
+  border-top-color: var(--amber);
+}
+
+.swatch-publish {
+  border-top-color: var(--primary);
+}
+
+.swatch-scrape {
+  border-top: 2px dashed var(--success);
+}
+
+.swatch-dependency {
+  border-top-style: dashed;
+}
+
+.swatch-shared_network {
+  border-top-style: dotted;
+  border-top-width: 3px;
+}
+
+.swatch-gateway {
+  border-top: 2px dashed var(--orange);
+}
+
 .display-toggle {
   align-self: flex-start;
 }
@@ -171,7 +245,7 @@ const zoneGroups = computed(() => {
   gap: 12px;
 }
 
-/* 窄螢幕時五個切換按鈕放不下，改為可水平捲動而不撐寬頁面 */
+/* 窄螢幕時六個切換按鈕放不下，改為可水平捲動而不撐寬頁面 */
 .kinds {
   max-width: 100%;
   overflow-x: auto;

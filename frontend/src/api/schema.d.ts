@@ -2230,6 +2230,8 @@ export interface components {
         };
         /** GraphEdge */
         GraphEdge: {
+            /** Id */
+            id: string;
             /** Source */
             source: string;
             /** Target */
@@ -2241,7 +2243,7 @@ export interface components {
              * @default flow
              * @enum {string}
              */
-            kind: "flow" | "deployment";
+            kind: "flow" | "deployment" | "proxy" | "publish" | "shared_network" | "gateway" | "scrape" | "dependency";
         };
         /** GraphNode */
         GraphNode: {
@@ -2269,7 +2271,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "hosts" | "exposure" | "power" | "zones" | "wiring";
+            kind: "hosts" | "exposure" | "power" | "zones" | "wiring" | "dependencies";
             /** Nodes */
             nodes: components["schemas"]["GraphNode"][];
             /** Edges */
@@ -7038,10 +7040,11 @@ export interface operations {
         parameters: {
             query?: {
                 include_retired?: boolean;
+                include_dependencies?: boolean;
             };
             header?: never;
             path: {
-                kind: "hosts" | "exposure" | "power" | "zones" | "wiring";
+                kind: "hosts" | "exposure" | "power" | "zones" | "wiring" | "dependencies";
             };
             cookie?: never;
         };

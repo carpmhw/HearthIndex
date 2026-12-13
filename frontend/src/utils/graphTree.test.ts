@@ -49,3 +49,43 @@ describe('flattenGraph', () => {
     expect(flattenGraph([], [])).toEqual([])
   })
 })
+
+describe('flattenGraph 服務依賴', () => {
+  it('平行邊各自一列並保留標籤，第二次只列參照', () => {
+    const nodes = [node('a'), node('b')]
+    const edges = [
+      { id: 'dep:1', source: 'a', target: 'b', label: 'API 呼叫' },
+      { id: 'dep:2', source: 'a', target: 'b', label: '快取' },
+      { id: 'dep:3', source: 'b', target: 'a', label: 'API 呼叫' },
+    ]
+    expect(rows(nodes, edges)).toEqual(['0:a', '1:b[API 呼叫]', '2:a(參照)[API 呼叫]', '1:b(參照)[快取]'])
+  })
+
+  it('沒有根的環以第一個節點為穩定起點', () => {
+    const nodes = [node('p'), node('q')]
+    const edges = [
+      { source: 'q', target: 'p', label: '採集' },
+      { source: 'p', target: 'q', label: '查詢' },
+    ]
+    expect(rows(nodes, edges)).toEqual(['0:p', '1:q[查詢]', '2:p(參照)[採集]'])
+  })
+
+  it('兩個來源共用同一目標、孤立服務各自為根', () => {
+    const nodes = [node('grafana'), node('prom'), node('cad1'), node('cad2'), node('lonely')]
+    const edges = [
+      { source: 'grafana', target: 'prom', label: '資料查詢' },
+      { source: 'prom', target: 'cad1', label: '監控採集' },
+      { source: 'prom', target: 'cad2', label: '監控採集' },
+      { source: 'lonely', target: 'cad1', label: '其他' },
+    ]
+    expect(rows(nodes, edges)).toEqual([
+      '0:grafana',
+      '1:prom[資料查詢]',
+      '2:cad1[監控採集]',
+      '2:cad2[監控採集]',
+      '0:lonely',
+      '1:cad1(參照)[其他]',
+    ])
+    expect(rows([node('solo')], [])).toEqual(['0:solo'])
+  })
+})
