@@ -1380,6 +1380,15 @@ export interface components {
             nginx_site: components["schemas"]["Ref"] | null;
             /** Location Path */
             location_path: string | null;
+            service_port: components["schemas"]["ServicePortOut"] | null;
+        };
+        /** AccessSuggestion */
+        AccessSuggestion: {
+            /** Url */
+            url: string;
+            /** Ip */
+            ip: string;
+            service_port: components["schemas"]["ServicePortOut"];
         };
         /** AckIn */
         AckIn: {
@@ -2191,8 +2200,8 @@ export interface components {
             /** Name */
             name: string;
             host: components["schemas"]["Ref"];
-            /** Port */
-            port: number | null;
+            /** Ports */
+            ports: components["schemas"]["ServicePortOut"][];
             /**
              * Deploy Method
              * @enum {string}
@@ -2336,6 +2345,8 @@ export interface components {
         InternalAccessIn: {
             /** Url */
             url: string;
+            /** Service Port Id */
+            service_port_id?: number | null;
         };
         /** IpAnomaly */
         IpAnomaly: {
@@ -2470,6 +2481,8 @@ export interface components {
             upstream?: string | null;
             /** Service Id */
             service_id?: number | null;
+            /** Service Port Id */
+            service_port_id?: number | null;
             /** Notes */
             notes?: string | null;
         };
@@ -2484,6 +2497,7 @@ export interface components {
             /** Upstream */
             upstream: string | null;
             service: components["schemas"]["Ref"] | null;
+            service_port: components["schemas"]["ServicePortOut"] | null;
             /** Notes */
             notes: string | null;
         };
@@ -2854,6 +2868,8 @@ export interface components {
             internal_address?: string | null;
             /** Service Id */
             service_id?: number | null;
+            /** Service Port Id */
+            service_port_id?: number | null;
             /** Nginx Site Id */
             nginx_site_id?: number | null;
             /** Tunnel Id */
@@ -2888,6 +2904,7 @@ export interface components {
             /** Internal Address */
             internal_address: string | null;
             service: components["schemas"]["Ref"] | null;
+            service_port: components["schemas"]["ServicePortOut"] | null;
             nginx_site: components["schemas"]["Ref"] | null;
             tunnel: components["schemas"]["Ref"] | null;
             /** Notes */
@@ -2987,8 +3004,11 @@ export interface components {
             name: string;
             /** Host Device Id */
             host_device_id: number;
-            /** Port */
-            port?: number | null;
+            /**
+             * Ports
+             * @default []
+             */
+            ports: components["schemas"]["ServicePortIn"][];
             /**
              * Deploy Method
              * @default docker
@@ -3009,8 +3029,8 @@ export interface components {
             /** Name */
             name: string;
             host: components["schemas"]["Ref"];
-            /** Port */
-            port: number | null;
+            /** Ports */
+            ports: components["schemas"]["ServicePortOut"][];
             /**
              * Deploy Method
              * @enum {string}
@@ -3027,6 +3047,54 @@ export interface components {
             reverse_proxies: components["schemas"]["ReverseProxy"][];
             /** Pending Reviews */
             pending_reviews: number;
+        };
+        /** ServicePortIn */
+        ServicePortIn: {
+            /** Id */
+            id?: number | null;
+            /** Purpose */
+            purpose?: string | null;
+            /** Host Port */
+            host_port?: number | null;
+            /** Container Port */
+            container_port?: number | null;
+            /**
+             * Transport
+             * @default unspecified
+             * @enum {string}
+             */
+            transport: "tcp" | "udp" | "unspecified";
+            /**
+             * App Protocol
+             * @default unspecified
+             * @enum {string}
+             */
+            app_protocol: "http" | "https" | "ssh" | "dns" | "other" | "unspecified";
+            /** Notes */
+            notes?: string | null;
+        };
+        /** ServicePortOut */
+        ServicePortOut: {
+            /** Id */
+            id: number;
+            /** Purpose */
+            purpose: string | null;
+            /** Host Port */
+            host_port: number | null;
+            /** Container Port */
+            container_port: number | null;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "tcp" | "udp" | "unspecified";
+            /**
+             * App Protocol
+             * @enum {string}
+             */
+            app_protocol: "http" | "https" | "ssh" | "dns" | "other" | "unspecified";
+            /** Notes */
+            notes: string | null;
         };
         /** SiteSuggestion */
         SiteSuggestion: {
@@ -5238,7 +5306,9 @@ export interface operations {
     };
     upstream_suggestions_api_services__service_id__upstream_suggestions_get: {
         parameters: {
-            query?: never;
+            query?: {
+                service_port_id?: number | null;
+            };
             header?: never;
             path: {
                 service_id: number;
@@ -5284,7 +5354,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": string[];
+                    "application/json": components["schemas"]["AccessSuggestion"][];
                 };
             };
             /** @description Validation Error */

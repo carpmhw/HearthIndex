@@ -7,7 +7,16 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db
 from app.icons import DeviceIcon
-from app.models import AccessRoute, Device, DeviceType, Interface, IpAssignment, Network, Service
+from app.models import (
+    AccessRoute,
+    Device,
+    DeviceType,
+    Interface,
+    IpAssignment,
+    Network,
+    Service,
+    ServicePort,
+)
 from app.schemas import Ref, device_icon
 from app.services import addressing
 from app.services.access import load_routes, route_targets, route_url
@@ -85,10 +94,10 @@ class _Builder:
             self.inactive.add(node_id)
         return node_id
 
-    # 加入服務節點並回傳 id。
+    # 加入服務節點並回傳 id；副標列出所有連接埠（沒有埠時不顯示）。
     def service(self, service: Service) -> str:
         node_id = f"service:{service.id}"
-        port = f"Port {service.port}" if service.port else None
+        port = "Port " + "、".join(_port_text(p) for p in service.ports) if service.ports else None
         self.nodes.setdefault(
             node_id,
             GraphNode(
@@ -139,6 +148,25 @@ class _Builder:
             edges=[e for (s, t), e in self.edges.items() if s not in removed and t not in removed],
             unwired=unwired or [],
         )
+
+
+# 連接埠的精簡寫法：主機埠（有容器映射時「主機→容器」）、純容器埠加「容器」，傳輸協定有指定才標示
+def _port_text(port: ServicePort) -> str:
+    if port.host_port is None:
+        text = f"容器 {port.container_port}"
+    elif port.container_port is None:
+        text = str(port.host_port)
+    else:
+        text = f"{port.host_port}→{port.container_port}"
+    return text if port.transport == "unspecified" else f"{text}/{port.transport.upper()}"
+
+
+# 進入服務的連線標籤：沿用原本的範圍標籤，指定了目標埠時加上用途與埠，讓多埠服務看得出各入口打到哪個埠
+def _into_service(label: str | None, port: ServicePort | None) -> str | None:
+    if port is None:
+        return label
+    text = f"{port.purpose} {_port_text(port)}" if port.purpose else _port_text(port)
+    return f"{label}・{text}" if label else text
 
 
 # 載入所有設備（含類型），供各種圖查詢。
@@ -224,7 +252,7 @@ def _exposure(db: Session, b: _Builder) -> None:
         if route.nginx_site is None:
             if route.service is not None:
                 service_id = b.service(route.service)
-                b.edge(previous, service_id, label)
+                b.edge(previous, service_id, _into_service(label, route.service_port))
                 b.edge(service_id, b.device(route.service.host))
             elif route.internal_address:
                 step(_address_node(f"{branch}:address", route.internal_address, route))
@@ -255,7 +283,7 @@ def _exposure(db: Session, b: _Builder) -> None:
             b.edge(site_id, location_id)
             if target.service is not None:
                 service_id = b.service(target.service)
-                b.edge(location_id, service_id)
+                b.edge(location_id, service_id, _into_service(None, location.service_port))
                 b.edge(service_id, b.device(target.service.host))
             elif location.upstream:
                 address = b.node(

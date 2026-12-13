@@ -2,11 +2,13 @@
 import { NButton, NForm, NFormItem, NInput, NModal, NSelect } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
+import { portLabel } from '../utils/format'
 
 type Location = Schemas['LocationOut']
 
 // 新增或編輯站台的一條 Location 規則。upstream 位址與對應服務至少填一項；
-// 選服務後列出依其主機 IP 與 Port 推得的候選位址，只在使用者按下採用時才填入，不覆蓋手填值。
+// 選服務後可指定目標連接埠，並列出依其主機 IP 與 HTTP／HTTPS 主機 Port 推得的候選位址（選了埠就只列該埠），
+// 只在使用者按下採用時才填入，不覆蓋手填值；容器位址（例如 http://app:8000）照常手填。
 const props = defineProps<{ siteId: number; location: Location | null; services: Schemas['ServiceOut'][] }>()
 const show = defineModel<boolean>('show', { required: true })
 const emit = defineEmits<{ saved: [Location] }>()
@@ -16,6 +18,7 @@ const state = ref({
   path: '/',
   upstream: '',
   service_id: null as number | null,
+  service_port_id: null as number | null,
   notes: '',
   error: null as { field: string | null; message: string } | null,
 })
@@ -29,21 +32,35 @@ watch(show, (open) => {
     path: l?.path ?? '/',
     upstream: l?.upstream ?? '',
     service_id: l?.service?.id ?? null,
+    service_port_id: l?.service_port?.id ?? null,
     notes: l?.notes ?? '',
     error: null,
   })
 })
 
-// 每次選定服務就查詢候選位址；查詢期間換了服務，較晚回來的舊結果直接丟棄
+// 改選服務後若目前的目標埠不屬於新服務就清除（舊埠留著送出會被後端以 422 拒絕）；
+// 以所屬關係判斷而非「是否改選」，開啟對話框時預填的服務與埠就不會被誤清
 watch(
-  () => [show.value, state.value.service_id] as const,
-  async ([open, serviceId]) => {
-    suggestions.value = []
-    if (!open || serviceId === null) return
-    const result = await unwrap(api.GET('/api/services/{service_id}/upstream-suggestions', { params: { path: { service_id: serviceId } } }))
-    if (state.value.service_id === serviceId) suggestions.value = result
+  () => state.value.service_id,
+  () => {
+    if (!portOptions.value.some((o) => o.value === state.value.service_port_id)) state.value.service_port_id = null
   },
 )
+
+// 每次選定服務或目標埠就查詢候選位址；查詢期間又改了選擇，較晚回來的舊結果直接丟棄
+watch(
+  () => [show.value, state.value.service_id, state.value.service_port_id] as const,
+  async ([open, serviceId, portId]) => {
+    suggestions.value = []
+    if (!open || serviceId === null) return
+    const result = await unwrap(
+      api.GET('/api/services/{service_id}/upstream-suggestions', { params: { path: { service_id: serviceId }, query: { service_port_id: portId ?? undefined } } }),
+    )
+    if (state.value.service_id === serviceId && state.value.service_port_id === portId) suggestions.value = result
+  },
+)
+
+const portOptions = computed(() => (props.services.find((s) => s.id === state.value.service_id)?.ports ?? []).map((p) => ({ label: portLabel(p), value: p.id })))
 
 // 已採用（與目前位址相同）的候選不再顯示，避免看起來還沒套用
 const candidates = computed(() => suggestions.value.filter((s) => s !== state.value.upstream.trim()))
@@ -57,7 +74,7 @@ function feedback(field: string) {
 // 儲存；後端負責路徑格式、位址格式、機密偵測與至少一項目標的檢查，錯誤依欄位標示。
 async function save() {
   state.value.error = null
-  const body = { path: state.value.path.trim(), upstream: state.value.upstream, service_id: state.value.service_id, notes: state.value.notes }
+  const body = { path: state.value.path.trim(), upstream: state.value.upstream, service_id: state.value.service_id, service_port_id: state.value.service_port_id, notes: state.value.notes }
   let saved: Location
   try {
     saved = props.location
@@ -88,6 +105,9 @@ async function save() {
         </NFormItem>
         <NFormItem label="對應服務（選填）" :feedback="feedback('service_id')" :validation-status="feedback('service_id') ? 'error' : undefined">
           <NSelect v-model:value="state.service_id" :options="serviceOptions" filterable clearable data-testid="location-service" />
+        </NFormItem>
+        <NFormItem v-if="state.service_id !== null" label="目標連接埠（選填）" :feedback="feedback('service_port_id') ?? (portOptions.length ? undefined : '此服務尚未登記連接埠')" :validation-status="feedback('service_port_id') ? 'error' : undefined">
+          <NSelect v-model:value="state.service_port_id" :options="portOptions" :disabled="!portOptions.length" clearable data-control-label="目標連接埠" data-testid="location-service-port" />
         </NFormItem>
         <NFormItem label="upstream 位址" :feedback="feedback('upstream')" :validation-status="feedback('upstream') ? 'error' : undefined">
           <NInput v-model:value="state.upstream" placeholder="http://192.168.50.10:3000 或 http://app:8080" :input-props="{ name: 'location-upstream' }" />

@@ -7,7 +7,7 @@ import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AccessRouteDialog from '../components/AccessRouteDialog.vue'
 import ServiceDialog from '../components/ServiceDialog.vue'
 import { serviceListSession } from '../serviceListSession'
-import { ACCESS_SCOPE_LABELS, DEPLOY_LABELS, DNS_LABELS, PROXY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS } from '../utils/format'
+import { ACCESS_SCOPE_LABELS, APP_PROTOCOL_LABELS, DEPLOY_LABELS, DNS_LABELS, PROXY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS, portLabel, portText } from '../utils/format'
 
 const props = defineProps<{ id: number }>()
 const router = useRouter()
@@ -23,15 +23,19 @@ const missing = ref(false)
 const position = computed(() => serviceListSession.neighbors(props.id))
 
 const accessDialog = ref(false)
-// 內網直接連線建議（主機有 IP 且服務有 Port 時才有）；略過只在本次檢視隱藏，不寫入任何資料
-const suggestions = ref<string[]>([])
+// 內網直接連線建議（主機有 IP 且服務有 HTTP／HTTPS 主機埠時才有）；略過只在本次檢視隱藏，不寫入任何資料
+type Suggestion = Schemas['AccessSuggestion']
+const suggestions = ref<Suggestion[]>([])
 const skipped = ref(false)
-const draft = ref({ ip: '', scheme: 'http', port: null as number | null, path: '/', error: null as string | null })
+// choice 是選中的建議網址（IP × 服務埠各一個）；協定、Port 與路徑可在確認前調整
+const draft = ref({ choice: '', ip: '', scheme: 'http', port: null as number | null, path: '/', error: null as string | null })
 
-// 建議網址的主機（IPv6 含方括號），供預覽組合
-function hostOf(url: string): string {
-  return new URL(url).hostname
+// 選擇一個建議時以它的 IP、應用協定與主機埠重設草稿，路徑回到根目錄
+function pick(s: Suggestion) {
+  draft.value = { choice: s.url, ip: new URL(s.url).hostname, scheme: s.service_port.app_protocol, port: s.service_port.host_port, path: '/', error: null }
 }
+
+const chosen = computed(() => suggestions.value.find((s) => s.url === draft.value.choice) ?? null)
 
 // 依使用者調整的協定、Port 與路徑組出完整網址；預設 Port 省略，與後端正規化一致
 const preview = computed(() => {
@@ -53,9 +57,7 @@ async function load() {
     if (id !== props.id) return
     service.value = result
     suggestions.value = suggested
-    if (suggested.length && !suggested.some((u) => hostOf(u) === draft.value.ip)) {
-      draft.value = { ip: hostOf(suggested[0]), scheme: 'http', port: result.port, path: '/', error: null }
-    }
+    if (suggested.length && !suggested.some((s) => s.url === draft.value.choice)) pick(suggested[0])
   } catch (e) {
     if (id !== props.id) return
     if (!(e instanceof ApiError) || e.status !== 404) throw e
@@ -77,7 +79,7 @@ watch(
     missing.value = false
     editing.value = false
     skipped.value = false
-    draft.value.ip = ''
+    draft.value.choice = ''
     load()
   },
 )
@@ -86,15 +88,20 @@ watch(
 async function confirmSuggestion() {
   draft.value.error = null
   try {
-    await unwrap(api.POST('/api/services/{service_id}/internal-access', { params: { path: { service_id: props.id } }, body: { url: preview.value } }))
+    await unwrap(
+      api.POST('/api/services/{service_id}/internal-access', {
+        params: { path: { service_id: props.id } },
+        body: { url: preview.value, service_port_id: chosen.value?.service_port.id ?? null },
+      }),
+    )
   } catch (e) {
     if (!(e instanceof ApiError)) throw e
     draft.value.error = e.message
     return
   }
   message.success(`已建立 ${preview.value}`)
-  // 建立後回到剩餘建議的第一個 IP 與預設值，不沿用剛才調整過的協定與路徑
-  draft.value.ip = ''
+  // 建立後回到剩餘建議的第一個與預設值，不沿用剛才調整過的協定與路徑
+  draft.value.choice = ''
   await load()
 }
 
@@ -167,7 +174,6 @@ function remove() {
       <section class="panel">
         <dl class="facts">
           <div><dt>執行主機</dt><dd><RouterLink :to="`/devices/${service.host.id}`">{{ service.host.name }}</RouterLink></dd></div>
-          <div><dt>Port</dt><dd>{{ service.port ?? '—' }}</dd></div>
           <div><dt>備份方式</dt><dd>{{ service.backup_method ?? '—' }}</dd></div>
           <div>
             <dt>監控網址</dt>
@@ -175,6 +181,22 @@ function remove() {
           </div>
         </dl>
         <p v-if="service.notes" class="notes">{{ service.notes }}</p>
+      </section>
+
+      <section class="panel" aria-labelledby="ports-title">
+        <h2 id="ports-title" class="section-title">連接埠</h2>
+        <p v-if="!service.ports.length" class="muted">尚未登記連接埠。<template v-if="service.deploy_method === 'docker'">Docker 服務可同時記錄主機與容器 Port。</template></p>
+        <ul v-else class="plain ports" data-testid="service-ports">
+          <li v-for="p in service.ports" :key="p.id">
+            <strong>{{ p.purpose ?? '未命名' }}</strong>
+            <span>{{ portText(p) }}</span>
+            <NTag size="small" :bordered="false">{{ APP_PROTOCOL_LABELS[p.app_protocol] }}</NTag>
+            <span v-if="p.notes" class="muted small">{{ p.notes }}</span>
+          </li>
+        </ul>
+        <p v-if="service.ports.length && !service.ports.some((p) => p.host_port !== null && (p.app_protocol === 'http' || p.app_protocol === 'https'))" class="muted small">
+          沒有應用協定為 HTTP／HTTPS 的主機 Port，因此不提供內網網址建議；可編輯連接埠補上協定，或直接新增存取網址。
+        </p>
       </section>
 
       <section class="panel" aria-labelledby="urls-title">
@@ -196,6 +218,7 @@ function remove() {
               {{ ROUTE_METHOD_LABELS[e.method] }}
               <template v-if="e.tunnel">・Tunnel <RouterLink :to="`/tunnels/${e.tunnel.id}`">{{ e.tunnel.name }}</RouterLink></template>
               <template v-if="e.nginx_site">・<RouterLink :to="`/nginx-sites/${e.nginx_site.id}`">{{ e.nginx_site.name }}</RouterLink><template v-if="e.location_path"> 規則 <code class="location-path">{{ e.location_path }}</code></template></template>
+              <template v-if="e.service_port">・目標 {{ portLabel(e.service_port) }}</template>
               <template v-if="e.dns_provider === 'cloudflare' && e.cf_proxy">・{{ PROXY_LABELS[e.cf_proxy] }}</template>
               <template v-else-if="e.dns_provider && e.dns_provider !== 'unknown'">・DNS {{ DNS_LABELS[e.dns_provider] }}</template>
             </span>
@@ -206,10 +229,10 @@ function remove() {
 
         <div v-if="suggestions.length && !skipped" class="suggest" data-testid="internal-suggestion">
           <h3 class="suggest-title">內網網址建議</h3>
-          <p class="muted small">依主機已配置的 IP 與服務 Port 建議內網直接連線，確認後才會建立。</p>
-          <NRadioGroup v-model:value="draft.ip" aria-label="選擇 IP">
+          <p class="muted small">依主機已配置的 IP 與 HTTP／HTTPS 主機 Port 建議內網直接連線，確認後才會建立。</p>
+          <NRadioGroup :value="draft.choice" aria-label="選擇 IP 與連接埠" @update:value="(url: string) => pick(suggestions.find((s) => s.url === url)!)">
             <div class="choices">
-              <NRadio v-for="u in suggestions" :key="u" :value="hostOf(u)" :label="hostOf(u)" />
+              <NRadio v-for="s in suggestions" :key="s.url" :value="s.url" :label="`${s.ip}・${portLabel(s.service_port)}`" />
             </div>
           </NRadioGroup>
           <div class="draft">

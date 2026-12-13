@@ -7,7 +7,7 @@ import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import ServiceAccessEntries from '../components/ServiceAccessEntries.vue'
 import ServiceDialog from '../components/ServiceDialog.vue'
 import { DEFAULT_SERVICE_FILTERS, serviceListSession, type ServiceListView } from '../serviceListSession'
-import { ACCESS_SCOPE_LABELS, DEPLOY_LABELS, SCOPE_FILTER_LABELS, VIA_LABELS, toOptions } from '../utils/format'
+import { ACCESS_SCOPE_LABELS, DEPLOY_LABELS, SCOPE_FILTER_LABELS, VIA_LABELS, portLabel, toOptions } from '../utils/format'
 
 type Service = Schemas['ServiceOut']
 
@@ -134,7 +134,7 @@ const hostOptions = computed(() => devices.value.map((d) => ({ label: d.name, va
             </div>
             <div data-testid="service-port">
               <dt>Port</dt>
-              <dd>{{ s.port ?? '—' }}</dd>
+              <dd>{{ s.ports.length ? s.ports.map(portLabel).join('、') : '—' }}</dd>
             </div>
           </dl>
           <ServiceAccessEntries :entries="s.access.entries" />
@@ -161,7 +161,7 @@ const hostOptions = computed(() => devices.value.map((d) => ({ label: d.name, va
               </div>
             </td>
             <td data-label="主機" data-testid="service-host" class="host-cell"><RouterLink :to="`/devices/${s.host.id}`">{{ s.host.name }}</RouterLink></td>
-            <td data-label="Port" data-testid="service-port">{{ s.port ?? '—' }}</td>
+            <td data-label="Port" data-testid="service-port">{{ s.ports.length ? s.ports.map(portLabel).join('、') : '—' }}</td>
             <td data-label="存取網址" class="entries-cell"><ServiceAccessEntries :entries="s.access.entries" /></td>
           </tr>
         </tbody>

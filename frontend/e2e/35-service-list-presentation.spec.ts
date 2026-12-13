@@ -21,8 +21,8 @@ test.beforeAll(async ({ browser }) => {
   const vm = await typeId(page, '虛擬機')
   const hostA = (await apiPost(page, '/api/devices', { name: '呈現主機甲', type_id: vm })).id
   const hostB = (await apiPost(page, '/api/devices', { name: '呈現主機乙', type_id: vm })).id
-  const gitea = (await apiPost(page, '/api/services', { name: '呈現-Gitea', host_device_id: hostA, port: 3000 })).id
-  const cadvisorA = (await apiPost(page, '/api/services', { name: '呈現-cAdvisor', host_device_id: hostA, port: 8080 })).id
+  const gitea = (await apiPost(page, '/api/services', { name: '呈現-Gitea', host_device_id: hostA, ports: [{ host_port: 3000, transport: 'tcp', app_protocol: 'http' }] })).id
+  const cadvisorA = (await apiPost(page, '/api/services', { name: '呈現-cAdvisor', host_device_id: hostA, ports: [{ host_port: 8080, transport: 'tcp', app_protocol: 'http' }] })).id
   const cadvisorB = (await apiPost(page, '/api/services', { name: '呈現-cAdvisor', host_device_id: hostB })).id
   const site = (await apiPost(page, '/api/nginx-sites', { host_device_id: hostA, server_name: 'git.present.example.com' })).id
   await apiPost(page, `/api/nginx-sites/${site}/locations`, { path: '/', service_id: gitea })

@@ -28,7 +28,12 @@ def world(client):
     mini = make_device(client, "迷你主機-1", "迷你主機")
     _nic(client, mini, "00:11:32:00:60:03", "192.168.50.40")
     app = client.post(
-        "/api/services", json={"name": "App", "host_device_id": vm["id"], "port": 3000}
+        "/api/services",
+        json={
+            "name": "App",
+            "host_device_id": vm["id"],
+            "ports": [{"host_port": 3000, "transport": "tcp", "app_protocol": "http"}],
+        },
     ).json()
     site = client.post(
         "/api/nginx-sites", json={"host_device_id": nas["id"], "server_name": "app.example.com"}
@@ -125,7 +130,12 @@ def test_extra_nic_keeps_original_ip_valid(client, world):
 def test_unconfigured_unrelated_and_non_ip_addresses_are_skipped(client, world):
     bare = make_device(client, "無配置", "虛擬機")
     lonely = client.post(
-        "/api/services", json={"name": "孤立", "host_device_id": bare["id"], "port": 80}
+        "/api/services",
+        json={
+            "name": "孤立",
+            "host_device_id": bare["id"],
+            "ports": [{"host_port": 80, "transport": "tcp", "app_protocol": "http"}],
+        },
     ).json()
     for url, route in [
         # 主機沒有任何配置 IP

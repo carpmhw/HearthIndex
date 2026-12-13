@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, Field
 
 from app.icons import DeviceIcon
-from app.models import Device, Interface, IpAssignment
+from app.models import Device, Interface, IpAssignment, ServicePort
 from app.services import addressing, scanning
 from app.services.devices import missing_items
 
@@ -44,6 +44,33 @@ OptionalAddress = Annotated[
 class Ref(BaseModel):
     id: int
     name: str
+
+
+Transport = Literal["tcp", "udp", "unspecified"]
+AppProtocol = Literal["http", "https", "ssh", "dns", "other", "unspecified"]
+
+
+# 服務的一筆連接埠；服務頁、存取路徑與 Location 的目標埠共用同一個輸出形狀
+class ServicePortOut(BaseModel):
+    id: int
+    purpose: str | None
+    host_port: int | None
+    container_port: int | None
+    transport: Transport
+    app_protocol: AppProtocol
+    notes: str | None
+
+
+def port_out(port: ServicePort) -> ServicePortOut:
+    return ServicePortOut(
+        id=port.id,
+        purpose=port.purpose,
+        host_port=port.host_port,
+        container_port=port.container_port,
+        transport=port.transport,
+        app_protocol=port.app_protocol,
+        notes=port.notes,
+    )
 
 
 class DeviceIn(BaseModel):

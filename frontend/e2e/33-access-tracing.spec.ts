@@ -30,7 +30,7 @@ test.beforeAll(async ({ browser }) => {
   const vm = await device('追蹤 VM', '虛擬機', { installed_in_id: proxmox }, ['00:11:32:00:33:01', '192.168.50.111'])
   const nas = await device('追蹤 NAS', 'NAS', {}, ['00:11:32:00:33:02', '192.168.50.112'])
   const mini = await device('追蹤 Mini', '迷你主機')
-  const service = (await apiPost(page, '/api/services', { name: '追蹤服務', host_device_id: vm, port: 3000 })).id
+  const service = (await apiPost(page, '/api/services', { name: '追蹤服務', host_device_id: vm, ports: [{ host_port: 3000, transport: 'tcp', app_protocol: 'http' }] })).id
   const site = (await apiPost(page, '/api/nginx-sites', { host_device_id: nas, server_name: 'trace.example.com' })).id
   await apiPost(page, `/api/nginx-sites/${site}/locations`, { path: '/', service_id: service })
   await apiPost(page, `/api/nginx-sites/${site}/locations`, { path: '/raw/', upstream: 'http://socket:9000' })

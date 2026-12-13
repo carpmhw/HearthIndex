@@ -43,7 +43,7 @@ def stack(client):
     nic = make_interface(client, nas["id"], mac="00:11:32:00:00:06")
     client.post(f"/api/interfaces/{nic['id']}/ip-assignments", json={"ip": "192.168.50.10"})
     mini = make_device(client, "迷你主機-1", "迷你主機")
-    homepage = _service(client, vm["id"], port=3000, exposure="tunnel")
+    homepage = _service(client, vm["id"], ports=[{"host_port": 3000}], exposure="tunnel")
     return {"proxmox": proxmox, "vm": vm, "nas": nas, "mini": mini, "homepage": homepage}
 
 
@@ -84,7 +84,9 @@ def test_credentials_file_path_is_allowed():
 
 def test_service_on_vps(client):
     vps = make_device(client, "VPS-1", "VPS")
-    kuma = _service(client, vps["id"], "Uptime Kuma", port=3001, deploy_method="docker")
+    kuma = _service(
+        client, vps["id"], "Uptime Kuma", ports=[{"host_port": 3001}], deploy_method="docker"
+    )
     assert kuma["host"] == {"id": vps["id"], "name": "VPS-1"}
     names = [
         s["name"] for s in client.get("/api/services", params={"host_device_id": vps["id"]}).json()
@@ -95,7 +97,10 @@ def test_service_on_vps(client):
 def test_service_validation(client):
     host = make_device(client, "VPS-1", "VPS")
     base = {"name": "X", "host_device_id": host["id"]}
-    assert client.post("/api/services", json={**base, "port": 70000}).status_code == 422
+    assert (
+        client.post("/api/services", json={**base, "ports": [{"host_port": 70000}]}).status_code
+        == 422
+    )
     assert (
         client.post("/api/services", json={**base, "monitor_url": "kuma/status/1"}).status_code
         == 422

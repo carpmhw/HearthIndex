@@ -7,7 +7,7 @@ import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import LocationDialog from '../components/LocationDialog.vue'
 import NginxSiteDialog from '../components/NginxSiteDialog.vue'
 import SnapshotPanel from '../components/SnapshotPanel.vue'
-import { SSL_LABELS, formatDateTime } from '../utils/format'
+import { SSL_LABELS, formatDateTime, portLabel } from '../utils/format'
 
 const props = defineProps<{ id: number }>()
 const router = useRouter()
@@ -127,6 +127,7 @@ function remove() {
             </div>
             <dl class="target">
               <div><dt>服務</dt><dd><RouterLink v-if="l.service" :to="`/services/${l.service.id}`">{{ l.service.name }}</RouterLink><template v-else>未指定</template></dd></div>
+              <div v-if="l.service_port"><dt>目標連接埠</dt><dd>{{ portLabel(l.service_port) }}</dd></div>
               <div><dt>upstream</dt><dd class="mono">{{ l.upstream ?? '—' }}</dd></div>
             </dl>
             <p v-if="l.notes" class="notes small">{{ l.notes }}</p>

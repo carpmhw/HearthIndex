@@ -12,10 +12,11 @@ export async function login(page: Page) {
 }
 
 // 從可篩選的 Naive UI 下拉選單選一個選項：選單使用虛擬捲動，先輸入文字篩選讓目標選項出現再點選。
+// 關閉過的選單會隱藏留在頁面上，只找可見的選項，同一頁有多個相同選項的選單時才不會點到別的選單。
 export async function pick(page: Page, trigger: ReturnType<Page['locator']>, option: string) {
   await trigger.click()
   await page.keyboard.type(option)
-  await page.locator('.n-base-select-option', { hasText: new RegExp(`^${option}$`) }).first().click()
+  await page.locator('.n-base-select-option:visible', { hasText: new RegExp(`^${option}$`) }).first().click()
 }
 
 // 端對端測試的資料目錄（與 playwright.config.ts 相同）；測試用掃描器讀取其中的 scan.json。

@@ -16,7 +16,12 @@ def world(client):
     client.post(f"/api/interfaces/{nic['id']}/ip-assignments", json={"ip": "192.168.50.10"})
     mini = make_device(client, "迷你主機-1", "迷你主機")
     homepage = client.post(
-        "/api/services", json={"name": "Homepage", "host_device_id": vm["id"], "port": 3000}
+        "/api/services",
+        json={
+            "name": "Homepage",
+            "host_device_id": vm["id"],
+            "ports": [{"host_port": 3000, "transport": "tcp", "app_protocol": "http"}],
+        },
     ).json()
     site = client.post(
         "/api/nginx-sites", json={"host_device_id": nas["id"], "server_name": "home.example.com"}

@@ -416,11 +416,11 @@ test.describe('缺值與空狀態', () => {
     await expect(attachments).toContainText('尚無相關紀錄')
   })
 
-  test('服務：未填 Port 為「—」，未設定的監控為「未設定」，沒有反向代理為「尚無相關紀錄」', async ({ page }) => {
+  test('服務：沒有連接埠時說明尚未登記，未設定的監控為「未設定」，沒有反向代理為「尚無相關紀錄」', async ({ page }) => {
     const id = ((await (await page.request.get(`/api/services?q=${encodeURIComponent(NO_PORT_SERVICE)}`)).json()) as { id: number }[])[0].id
     await page.goto(`/services/${id}`)
     const fact = (label: string) => page.locator('.facts div', { has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd')
-    await expect(fact('Port')).toHaveText('—')
+    await expect(page.locator('section', { hasText: '連接埠' })).toContainText('尚未登記連接埠')
     await expect(fact('監控網址')).toHaveText('未設定')
     await expect(page.locator('section', { hasText: '反向代理' })).toContainText('尚無相關紀錄')
   })

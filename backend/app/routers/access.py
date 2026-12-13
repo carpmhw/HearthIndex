@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db, get_or_404
 from app.errors import AppError
 from app.models import AccessEndpoint, AccessReview, AccessRoute, Device
-from app.schemas import OptionalAddress, OptionalLongText, Ref
+from app.schemas import OptionalAddress, OptionalLongText, Ref, ServicePortOut, port_out
 from app.services.access import (
     UrlKey,
     attach_route,
@@ -40,6 +40,8 @@ class RouteIn(BaseModel):
     access_protected: bool = False
     internal_address: OptionalAddress = None
     service_id: int | None = None
+    # 直接連線或 Tunnel 直達服務時的目標埠，須屬於 service_id
+    service_port_id: int | None = None
     nginx_site_id: int | None = None
     tunnel_id: int | None = None
     notes: OptionalLongText = None
@@ -84,6 +86,7 @@ class RouteOut(BaseModel):
     access_protected: bool
     internal_address: str | None
     service: Ref | None
+    service_port: ServicePortOut | None
     nginx_site: Ref | None
     tunnel: Ref | None
     notes: str | None
@@ -159,6 +162,7 @@ def route_out(route: AccessRoute) -> RouteOut:
         access_protected=route.access_protected,
         internal_address=route.internal_address,
         service=Ref(id=route.service.id, name=route.service.name) if route.service else None,
+        service_port=port_out(route.service_port) if route.service_port else None,
         nginx_site=_site_ref(route.nginx_site),
         tunnel=Ref(id=route.tunnel.id, name=route.tunnel.name) if route.tunnel else None,
         notes=route.notes,

@@ -13,10 +13,20 @@ def stack(client):
         added = client.post(f"/api/interfaces/{nic['id']}/ip-assignments", json={"ip": ip})
         assert added.status_code == 201, added.text
     web = client.post(
-        "/api/services", json={"name": "前端", "host_device_id": vm["id"], "port": 3000}
+        "/api/services",
+        json={
+            "name": "前端",
+            "host_device_id": vm["id"],
+            "ports": [{"host_port": 3000, "transport": "tcp", "app_protocol": "http"}],
+        },
     ).json()
     api = client.post(
-        "/api/services", json={"name": "後端", "host_device_id": vm["id"], "port": 8000}
+        "/api/services",
+        json={
+            "name": "後端",
+            "host_device_id": vm["id"],
+            "ports": [{"host_port": 8000, "transport": "tcp", "app_protocol": "http"}],
+        },
     ).json()
     site = client.post(
         "/api/nginx-sites",
@@ -47,6 +57,7 @@ def test_site_has_multiple_independent_locations(client, stack):
         "path": "/ws/",
         "upstream": "http://socket:9000",
         "service": None,
+        "service_port": None,
         "notes": "WebSocket",
     }
     assert root.json()["service"] == {"id": stack["web"]["id"], "name": "前端"}
@@ -185,15 +196,45 @@ def test_upstream_suggestions_list_every_host_ip(client, stack):
     no_port = client.post(
         "/api/services", json={"name": "無 Port", "host_device_id": stack["vm"]["id"]}
     ).json()
-    assert client.get(f"/api/services/{no_port['id']}/upstream-suggestions").json() == [
-        "http://192.168.50.31",
-        "http://192.168.50.32",
-    ]
+    # 沒有 HTTP／HTTPS 主機埠就不建議，改由使用者手填（例如容器名稱加容器埠）
+    assert client.get(f"/api/services/{no_port['id']}/upstream-suggestions").json() == []
     bare = make_device(client, "沒有 IP", "虛擬機")
     lonely = client.post(
-        "/api/services", json={"name": "孤立", "host_device_id": bare["id"], "port": 80}
+        "/api/services",
+        json={
+            "name": "孤立",
+            "host_device_id": bare["id"],
+            "ports": [{"host_port": 80, "transport": "tcp", "app_protocol": "http"}],
+        },
     ).json()
     assert client.get(f"/api/services/{lonely['id']}/upstream-suggestions").json() == []
+
+
+def test_upstream_suggestions_follow_selected_port(client, stack):
+    ports = [
+        {"purpose": "管理", "host_port": 9090, "transport": "tcp", "app_protocol": "http"},
+        {"purpose": "API", "host_port": 8001, "container_port": 8000, "app_protocol": "https"},
+        {"purpose": "SSH", "host_port": 2222, "container_port": 22, "app_protocol": "ssh"},
+    ]
+    service = client.post(
+        "/api/services",
+        json={"name": "App", "host_device_id": stack["vm"]["id"], "ports": ports},
+    ).json()
+    _, api, ssh = service["ports"]
+    url = f"/api/services/{service['id']}/upstream-suggestions"
+    assert client.get(url).json() == [
+        "http://192.168.50.31:9090",
+        "http://192.168.50.32:9090",
+        "https://192.168.50.31:8001",
+        "https://192.168.50.32:8001",
+    ]
+    assert client.get(url, params={"service_port_id": api["id"]}).json() == [
+        "https://192.168.50.31:8001",
+        "https://192.168.50.32:8001",
+    ]
+    assert client.get(url, params={"service_port_id": ssh["id"]}).json() == []
+    other = stack["web"]["ports"][0]["id"]
+    assert client.get(url, params={"service_port_id": other}).status_code == 422
 
 
 # ── 反查、刪除保護、Tunnel 路徑與關聯圖 ──

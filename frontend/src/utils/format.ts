@@ -1,5 +1,7 @@
 // 列舉值的顯示文字集中在此，所有頁面用同一套用語。
 
+import type { Schemas } from '../api/client'
+
 export const STATUS_LABELS: Record<string, string> = {
   active: '使用中',
   idle: '閒置',
@@ -183,4 +185,30 @@ export function formatBytes(size: number): string {
   if (size < 1024) return `${size} B`
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
   return `${(size / 1024 / 1024).toFixed(1)} MB`
+}
+
+export const TRANSPORT_LABELS: Record<string, string> = { tcp: 'TCP', udp: 'UDP', unspecified: '未指定' }
+
+export const APP_PROTOCOL_LABELS: Record<string, string> = {
+  http: 'HTTP',
+  https: 'HTTPS',
+  ssh: 'SSH',
+  dns: 'DNS',
+  other: '其他',
+  unspecified: '未指定',
+}
+
+type PortLike = Pick<Schemas['ServicePortOut'], 'purpose' | 'host_port' | 'container_port' | 'transport'>
+
+// 連接埠的精簡寫法，與後端關聯圖一致：主機埠（有容器映射時「主機→容器」）、純容器埠加「容器」，
+// 傳輸協定有指定才標示。用在清單、明細、設備頁與選埠選單。
+export function portText(port: PortLike): string {
+  const base =
+    port.host_port === null ? `容器 ${port.container_port}` : port.container_port === null ? `${port.host_port}` : `${port.host_port}→${port.container_port}`
+  return port.transport === 'unspecified' ? base : `${base}/${port.transport.toUpperCase()}`
+}
+
+// 加上用途的連接埠名稱；多埠服務在選單與入口旁以此辨識是哪一個埠
+export function portLabel(port: PortLike): string {
+  return port.purpose ? `${port.purpose} ${portText(port)}` : portText(port)
 }

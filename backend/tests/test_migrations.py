@@ -633,3 +633,85 @@ def test_upgrade_adds_empty_address_holds_without_touching_addresses(tmp_path):
     assert routes == [("http://192.168.50.9:80", None)]
     assert locations == [("http://192.168.50.9:80", None)]
     assert endpoints == ["192.168.50.9"]
+
+
+# 升級到 0014、布置單一 Port 的舊服務與指向它的網址，回傳升級後的服務埠、網址與欄位
+def test_upgrade_moves_single_port_to_service_ports(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0014")
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "VM-1", "type": "虛擬機", "supply": "unknown", "source": None},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO services (id, name, host_device_id, port, deploy_method) VALUES "
+                "(1, 'Gitea', 1, 3000, 'docker'), (2, 'Backup', 1, NULL, 'system')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO access_endpoints (id, scheme, host, port, path) VALUES (1, 'http', '192.168.50.9', 3000, '/')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO access_routes (endpoint_id, scope, method, access_protected, service_id) "
+                "VALUES (1, 'internal', 'direct', 0, 1)"
+            )
+        )
+        command.upgrade(config, "head")
+        ports = conn.execute(
+            text(
+                "SELECT service_id, purpose, host_port, container_port, transport, app_protocol, notes "
+                "FROM service_ports ORDER BY id"
+            )
+        ).all()
+        service_columns = [row[1] for row in conn.execute(text("PRAGMA table_info(services)"))]
+        endpoints = conn.execute(
+            text("SELECT scheme, host, port, path FROM access_endpoints")
+        ).all()
+        routes = conn.execute(text("SELECT service_id, service_port_id FROM access_routes")).all()
+        fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+    engine.dispose()
+    # 只轉成一筆原主機埠，不猜容器埠、用途或協定；沒有 Port 的服務沒有埠
+    assert ports == [(1, None, 3000, None, "unspecified", "unspecified", None)]
+    assert "port" not in service_columns
+    # 網址照原值保留，既有路徑不會被自動指定目標埠
+    assert endpoints == [("http", "192.168.50.9", 3000, "/")]
+    assert routes == [(1, None)]
+    assert fk_violations == []
+
+
+def test_downgrade_keeps_first_host_port(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "head")
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "VM-1", "type": "虛擬機", "supply": "unknown", "source": None},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO services (id, name, host_device_id, deploy_method) VALUES "
+                "(1, 'AdGuard', 1, 'docker'), (2, '純容器', 1, 'docker'), (3, '無埠', 1, 'docker')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO service_ports (service_id, host_port, container_port, transport, app_protocol) VALUES "
+                "(1, 3300, 3000, 'tcp', 'http'), (1, 53, NULL, 'udp', 'dns'), (2, NULL, 8080, 'tcp', 'http')"
+            )
+        )
+        command.downgrade(config, "0014")
+        ports = dict(conn.execute(text("SELECT id, port FROM services")).all())
+    engine.dispose()
+    # 降版只能保留第一個主機埠，其餘映射遺失（UPGRADING.md 說明不可無損降版）
+    assert ports == {1: 3300, 2: None, 3: None}

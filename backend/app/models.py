@@ -362,19 +362,43 @@ class NotificationLog(Base):
 
 
 # 服務：存取網址、對外範圍與反向代理都不在此存欄位，由存取路徑與 Nginx Location 推導，避免雙向資料不同步。
+# 連接埠是零至多筆從屬紀錄（service_ports），以固定 id 供存取路徑與 Location 指定目標埠。
 class Service(Base):
     __tablename__ = "services"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128))
     host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
-    port: Mapped[int | None]
     deploy_method: Mapped[str] = mapped_column(String(16), default="docker")
     backup_method: Mapped[str | None] = mapped_column(String(255))
     monitor_url: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
 
     host: Mapped[Device] = relationship()
+    ports: Mapped[list["ServicePort"]] = relationship(
+        back_populates="service",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="ServicePort.id",
+    )
+
+
+# 服務的一個連接埠或 Docker 映射：主機埠與容器埠至少一個；傳輸與應用協定預設「未指定」，不依號碼猜測。
+# 同服務內「主機埠＋傳輸協定」唯一，純容器埠以「容器埠＋傳輸協定」去重，由寫入端檢查（見 routers/services.py）。
+# 隨服務刪除（CASCADE）；被存取路徑或 Location 指定時以 RESTRICT 阻擋刪除。
+class ServicePort(Base):
+    __tablename__ = "service_ports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="CASCADE"))
+    purpose: Mapped[str | None] = mapped_column(String(128))
+    host_port: Mapped[int | None]
+    container_port: Mapped[int | None]
+    transport: Mapped[str] = mapped_column(String(16), default="unspecified")
+    app_protocol: Mapped[str] = mapped_column(String(16), default="unspecified")
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    service: Mapped[Service] = relationship(back_populates="ports")
 
 
 # Nginx 反向代理站台；同一主機上 server_name + 監聽 Port 唯一。代理目標由零至多條 Location 記錄。
@@ -410,12 +434,17 @@ class NginxLocation(Base):
     path: Mapped[str] = mapped_column(String(255))
     upstream: Mapped[str | None] = mapped_column(String(255))
     service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    # 綁定服務的目標埠（選填），須屬於 service_id
+    service_port_id: Mapped[int | None] = mapped_column(
+        ForeignKey("service_ports.id", ondelete="RESTRICT")
+    )
     notes: Mapped[str | None] = mapped_column(Text)
     # 使用者選擇保留原值的 IP 差異指紋（JSON 陣列）；主機配置再變或恢復一致時自然失效
     address_holds: Mapped[str | None] = mapped_column(Text)
 
     site: Mapped[NginxSite] = relationship(back_populates="locations")
     service: Mapped[Service | None] = relationship()
+    service_port: Mapped[ServicePort | None] = relationship()
 
 
 # Cloudflare Tunnel 通道設定；部署（哪台主機跑 cloudflared、怎麼安裝）記在 Connector，一條通道可多台備援。
@@ -491,6 +520,10 @@ class AccessRoute(Base):
     access_protected: Mapped[bool] = mapped_column(default=False)
     internal_address: Mapped[str | None] = mapped_column(String(255))
     service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    # 直接連線或 Tunnel 直達服務時的目標服務埠（選填），須屬於 service_id；與網址本身的 Port 分開記錄
+    service_port_id: Mapped[int | None] = mapped_column(
+        ForeignKey("service_ports.id", ondelete="RESTRICT")
+    )
     nginx_site_id: Mapped[int | None] = mapped_column(
         ForeignKey("nginx_sites.id", ondelete="RESTRICT")
     )
@@ -501,6 +534,7 @@ class AccessRoute(Base):
 
     endpoint: Mapped[AccessEndpoint] = relationship(back_populates="routes")
     service: Mapped[Service | None] = relationship()
+    service_port: Mapped[ServicePort | None] = relationship()
     nginx_site: Mapped[NginxSite | None] = relationship()
     tunnel: Mapped[Tunnel | None] = relationship()
 

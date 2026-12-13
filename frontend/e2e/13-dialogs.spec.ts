@@ -13,9 +13,17 @@ async function dialogWidth(page: Page, title: string): Promise<number> {
 test.beforeEach(({ page }) => login(page))
 
 test('桌面上對話框依尺寸限制寬度，不會撐滿整個視窗', async ({ page }) => {
+  await page.goto('/access')
+  await page.getByRole('button', { name: '新增存取網址' }).click()
+  expect(await dialogWidth(page, '新增存取網址')).toBeLessThanOrEqual(600)
+  await page.keyboard.press('Escape')
+
+  // 服務表單含逐列的連接埠編輯，使用大尺寸
   await page.goto('/services')
   await page.getByRole('button', { name: '新增服務' }).click()
-  expect(await dialogWidth(page, '新增服務')).toBeLessThanOrEqual(600)
+  const service = await dialogWidth(page, '新增服務')
+  expect(service).toBeGreaterThan(600)
+  expect(service).toBeLessThanOrEqual(860)
   await page.keyboard.press('Escape')
 
   await page.goto('/device-types')
