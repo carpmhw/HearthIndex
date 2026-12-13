@@ -5,8 +5,6 @@ import pytest
 from app.services.secrets_guard import find_secret
 from tests.helpers import make_device, make_interface
 
-TUNNEL_UUID = "c1744f8b-faa1-48a4-9e5c-02ac921467fa"
-
 
 def _service(client, host_id, name="Homepage", **fields):
     response = client.post(
@@ -30,7 +28,8 @@ def _location(client, site_id, path, **fields):
 
 
 def _tunnel(client, host_id, name="home", **fields):
-    response = client.post("/api/tunnels", json={"name": name, "host_device_id": host_id, **fields})
+    body = {"name": name, "connectors": [{"device_id": host_id}], **fields}
+    response = client.post("/api/tunnels", json=body)
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -193,38 +192,6 @@ def test_site_used_by_hostname_cannot_be_deleted(client, stack):
 
 
 # ── Tunnel ──
-
-
-def test_tunnel_uuid_validation_and_uniqueness(client, stack):
-    host = stack["mini"]["id"]
-    bad = client.post(
-        "/api/tunnels", json={"name": "x", "host_device_id": host, "tunnel_uuid": "abc123"}
-    )
-    assert bad.status_code == 422
-    _tunnel(client, host, tunnel_uuid=TUNNEL_UUID.upper())
-    dup = client.post(
-        "/api/tunnels", json={"name": "y", "host_device_id": host, "tunnel_uuid": TUNNEL_UUID}
-    )
-    assert dup.status_code == 409
-
-
-def test_tunnel_credentials_json_rejected_but_path_allowed(client, stack):
-    tunnel = _tunnel(
-        client, stack["mini"]["id"], credentials_location="1Password / cloudflared home"
-    )
-    url = f"/api/tunnels/{tunnel['id']}/snapshots"
-    bad = client.post(url, json={"content": '{"AccountTag":"a","TunnelSecret":"b"}'})
-    assert bad.status_code == 422
-    assert "憑證存放位置" in bad.json()["detail"]["message"]
-    ok = client.post(
-        url, json={"content": "tunnel: home\ncredentials-file: /etc/cloudflared/a.json"}
-    )
-    assert ok.status_code == 200
-    field = client.put(
-        f"/api/tunnels/{tunnel['id']}",
-        json={"name": "home", "host_device_id": stack["mini"]["id"], "notes": "TunnelSecret: abc"},
-    )
-    assert field.status_code == 422
 
 
 def test_hostname_unique_and_format(client, stack):

@@ -146,7 +146,7 @@ test('公開網址手選服務與根路徑規則不同時，Tunnel 頁提示待�
   // 站台的 `/` 綁「規則前端」：一個公開網址手選「規則後端」（衝突），另一個不選（依根路徑對應前端）
   const site = (await (await page.request.get(`/api/nginx-sites/${ids.site}`)).json()) as { host: { id: number } }
   const tunnels = (await (await page.request.get('/api/tunnels')).json()) as { id: number; name: string }[]
-  const tunnel = tunnels.find((t) => t.name === '規則 Tunnel') ?? (await apiPost(page, '/api/tunnels', { name: '規則 Tunnel', host_device_id: site.host.id }))
+  const tunnel = tunnels.find((t) => t.name === '規則 Tunnel') ?? (await apiPost(page, '/api/tunnels', { name: '規則 Tunnel', connectors: [{ device_id: site.host.id }] }))
   const detail = (await (await page.request.get(`/api/tunnels/${tunnel.id}`)).json()) as { hostnames: { hostname: string }[] }
   const existing = new Set(detail.hostnames.map((h) => h.hostname))
   const hostnames: [string, number | null][] = [

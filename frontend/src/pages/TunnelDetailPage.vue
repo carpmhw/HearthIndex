@@ -90,14 +90,27 @@ function removeHostname(h: Hostname) {
 
       <section class="panel">
         <dl class="facts">
-          <div><dt>cloudflared 執行主機</dt><dd><RouterLink :to="`/devices/${tunnel.host.id}`">{{ tunnel.host.name }}</RouterLink></dd></div>
           <div><dt>Tunnel ID</dt><dd class="mono">{{ tunnel.tunnel_uuid ?? '—' }}</dd></div>
           <div><dt>設定方式</dt><dd>{{ TUNNEL_CONFIG_LABELS[tunnel.config_method] }}</dd></div>
-          <div><dt>安裝方式</dt><dd>{{ DEPLOY_LABELS[tunnel.install_method] }}</dd></div>
           <div><dt>建立日</dt><dd>{{ tunnel.created_on ?? '—' }}</dd></div>
-          <div><dt>憑證存放位置</dt><dd>{{ tunnel.credentials_location ?? '—' }}</dd></div>
         </dl>
         <p v-if="tunnel.notes" class="notes">{{ tunnel.notes }}</p>
+      </section>
+
+      <!-- 每台 cloudflared 部署一列；增減在「編輯」中與通道一起儲存，確保至少保留一台 -->
+      <section class="panel" aria-labelledby="connectors-title">
+        <div class="section-head">
+          <h2 id="connectors-title" class="section-title">Connector</h2>
+          <span class="muted small">{{ tunnel.connectors.length }} 台</span>
+        </div>
+        <ul class="connectors" data-testid="connector-list">
+          <li v-for="c in tunnel.connectors" :key="c.id">
+            <RouterLink :to="`/devices/${c.device.id}`" class="device">{{ c.device.name }}</RouterLink>
+            <span class="muted small">{{ DEPLOY_LABELS[c.install_method] }}</span>
+            <code v-if="c.config_path" class="mono">{{ c.config_path }}</code>
+            <span v-if="c.notes" class="muted small">{{ c.notes }}</span>
+          </li>
+        </ul>
       </section>
 
       <section class="panel" aria-labelledby="hosts-title">
@@ -178,6 +191,26 @@ function removeHostname(h: Hostname) {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
+}
+
+.connectors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.connectors > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  word-break: break-all;
+}
+
+.device {
+  font-weight: 600;
 }
 
 .hosts {

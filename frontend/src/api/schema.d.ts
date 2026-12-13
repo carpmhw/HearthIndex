@@ -1303,6 +1303,38 @@ export interface components {
             /** Imported */
             imported: number;
         };
+        /** ConnectorIn */
+        ConnectorIn: {
+            /** Id */
+            id?: number | null;
+            /** Device Id */
+            device_id: number;
+            /**
+             * Install Method
+             * @default docker
+             * @enum {string}
+             */
+            install_method: "docker" | "system";
+            /** Config Path */
+            config_path?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** ConnectorOut */
+        ConnectorOut: {
+            /** Id */
+            id: number;
+            device: components["schemas"]["Ref"];
+            /**
+             * Install Method
+             * @enum {string}
+             */
+            install_method: "docker" | "system";
+            /** Config Path */
+            config_path: string | null;
+            /** Notes */
+            notes: string | null;
+        };
         /** Credentials */
         Credentials: {
             /** Username */
@@ -2663,24 +2695,16 @@ export interface components {
             tunnel_uuid?: string | null;
             /**
              * Config Method
-             * @default config_yml
+             * @default dashboard
              * @enum {string}
              */
             config_method: "dashboard" | "config_yml";
-            /** Host Device Id */
-            host_device_id: number;
-            /**
-             * Install Method
-             * @default docker
-             * @enum {string}
-             */
-            install_method: "docker" | "system";
             /** Created On */
             created_on?: string | null;
-            /** Credentials Location */
-            credentials_location?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Connectors */
+            connectors: components["schemas"]["ConnectorIn"][];
         };
         /** TunnelOut */
         TunnelOut: {
@@ -2690,19 +2714,19 @@ export interface components {
             name: string;
             /** Tunnel Uuid */
             tunnel_uuid: string | null;
-            /** Config Method */
-            config_method: string;
-            host: components["schemas"]["Ref"];
-            /** Install Method */
-            install_method: string;
+            /**
+             * Config Method
+             * @enum {string}
+             */
+            config_method: "dashboard" | "config_yml";
             /** Created On */
             created_on: string | null;
-            /** Credentials Location */
-            credentials_location: string | null;
             /** Notes */
             notes: string | null;
             /** Modified At */
             modified_at: string | null;
+            /** Connectors */
+            connectors: components["schemas"]["ConnectorOut"][];
             /** Hostnames */
             hostnames: components["schemas"]["HostnameOut"][];
         };

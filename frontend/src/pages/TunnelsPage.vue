@@ -30,7 +30,7 @@ onMounted(async () => {
       <li v-for="t in tunnels" :key="t.id" class="panel">
         <div class="head">
           <RouterLink :to="`/tunnels/${t.id}`" class="name">{{ t.name }}</RouterLink>
-          <span class="muted">於 {{ t.host.name }}</span>
+          <span class="muted">於 {{ [...new Set(t.connectors.map((c) => c.device.name))].join('、') }}</span>
         </div>
         <ul class="hosts">
           <li v-for="h in t.hostnames" :key="h.id">

@@ -178,6 +178,19 @@ curl -b cookies.txt -X DELETE http://localhost:8470/api/nginx-locations/7
 
 同一站台已有相同路徑時回應 409，未填任何目標時回應 422。
 
+#### Cloudflare Tunnel 與 Connector
+
+Tunnel 記錄通道本身：名稱、Tunnel ID（選填，UUID 格式，不可重複）、設定方式、建立日與備註。設定方式預設為 **Cloudflare Dashboard**；在本機用 `config.yml` 管理的通道選「本機 config.yml」。
+
+哪台主機在跑 cloudflared 記在 **Connector**。同一條通道可以有多台 Connector 互為備援，每台填執行設備與安裝方式（Docker／系統服務），可加備註；本機 config.yml 管理的通道還可以填該台的設定檔路徑。在「新增 Tunnel」或通道的「編輯」中增減 Connector，與通道一起儲存：
+
+- 每條通道至少要有一台 Connector，最後一台不能移除。
+- 從本機 config.yml 切回 Dashboard 時，會先詢問是否清除已填的設定檔路徑，取消則維持原設定方式。
+- 設備詳細頁會列出部署在該設備上的通道；仍有 Connector 的設備不能刪除。刪除通道會一併刪除它的 Connector，設備不受影響。
+
+> [!IMPORTANT]
+> **從舊版升級**：每條通道原本的執行主機與安裝方式會轉成第一台 Connector，通道 ID、公開網址、備註與設定版本都保留。舊版的「憑證存放位置」欄位會**直接刪除**，不會搬到備註或其他欄位；若仍需要這些紀錄，請在升級前另外抄下。這項移除無法還原，降版只能還原第一台 Connector 的主機，要完整回復請使用升級前備份的資料目錄與映像。
+
 Tunnel 與 Nginx 的設定內容可以貼上存檔，每次修改保留一個版本並可檢視差異，但系統**不保存任何機密**。存檔前會檢查並拒絕：
 
 - 私鑰區塊（`-----BEGIN ... PRIVATE KEY-----`）
@@ -189,7 +202,7 @@ Tunnel 與 Nginx 的設定內容可以貼上存檔，每次修改保留一個版
 只引用憑證檔路徑是允許的，例如 `credentials-file: /etc/cloudflared/<id>.json`。
 
 > [!TIP]
-> Token 與 credentials JSON 請放在密碼管理器，並在 Tunnel 的「憑證存放位置」欄位記下存放在哪個項目，例如「1Password / cloudflared home」。這項檢查只為避免手滑，貼上前仍請自行確認。
+> Token 與 credentials JSON 請放在密碼管理器，HearthIndex 不記錄它們存放在哪裡。Tunnel 備註、Connector 的設定檔路徑與備註，以及設定內容存檔前都會做上述檢查，命中時會指出是第幾行並請你移除，不會回顯該內容。這項檢查只為避免手滑，貼上前仍請自行確認。
 
 ### 備份
 

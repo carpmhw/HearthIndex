@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import Attachment, NginxSite, Service, Tunnel
+from app.models import Attachment, NginxSite, Service, Tunnel, TunnelConnector
 from app.routers.attachments import AttachmentOut, attachment_out
 from app.routers.devices import device_detail, load_device
 from app.routers.services import ServiceOut, service_out
@@ -47,8 +47,13 @@ def device_overview(device_id: int, db: DbSession) -> DeviceOverviewOut:
         .where(Service.host_device_id.in_([device_id, *child_ids]))
         .order_by(Service.host_device_id != device_id, Service.name)
     ).all()
+    # 依通道分組：此設備上有任一 Connector 的通道各列一次
     tunnels = db.scalars(
-        select(Tunnel).where(Tunnel.host_device_id == device_id).order_by(Tunnel.name)
+        select(Tunnel)
+        .join(TunnelConnector)
+        .where(TunnelConnector.device_id == device_id)
+        .distinct()
+        .order_by(Tunnel.name)
     ).all()
     sites = db.scalars(
         select(NginxSite)

@@ -201,7 +201,8 @@ def test_upstream_suggestions_list_every_host_ip(client, stack):
 
 def _hostname(client, stack, hostname, **fields):
     tunnel = client.post(
-        "/api/tunnels", json={"name": f"t-{hostname}", "host_device_id": stack["nas"]["id"]}
+        "/api/tunnels",
+        json={"name": f"t-{hostname}", "connectors": [{"device_id": stack["nas"]["id"]}]},
     ).json()
     response = client.post(
         f"/api/tunnels/{tunnel['id']}/hostnames",

@@ -31,7 +31,7 @@ def find_secret(text: str) -> tuple[str, int] | None:
     return None
 
 
-# 偵測到機密時拋出 422，指出欄位與行號，並提示改記「存放在哪個密碼管理器項目」。
+# 偵測到機密時拋出 422，指出欄位與行號並請使用者移除；訊息只描述類型，不回顯機密內容。
 def ensure_no_secret(text: str | None, field: str) -> None:
     if not text:
         return
@@ -42,7 +42,6 @@ def ensure_no_secret(text: str | None, field: str) -> None:
     raise AppError(
         422,
         "secret_detected",
-        f"第 {line} 行疑似含有{name}，系統不保存機密。請移除該內容，"
-        "改在「憑證存放位置」記錄存放於哪個密碼管理器項目。",
+        f"第 {line} 行疑似含有{name}，系統不保存機密，請移除該內容後再保存。",
         field=field,
     )

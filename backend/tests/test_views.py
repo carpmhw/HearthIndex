@@ -56,7 +56,7 @@ def world(client):
         f"/api/nginx-sites/{site['id']}/locations", json={"path": "/", "service_id": homepage["id"]}
     )
     tunnel = client.post(
-        "/api/tunnels", json={"name": "home", "host_device_id": proxmox["id"]}
+        "/api/tunnels", json={"name": "home", "connectors": [{"device_id": proxmox["id"]}]}
     ).json()
     client.post(
         f"/api/tunnels/{tunnel['id']}/hostnames",

@@ -419,27 +419,46 @@ class NginxLocation(Base):
     service: Mapped[Service | None] = relationship()
 
 
-# Cloudflare Tunnel；只記錄憑證「存放在哪裡」，絕不保存憑證本身。
+# Cloudflare Tunnel 通道設定；部署（哪台主機跑 cloudflared、怎麼安裝）記在 Connector，一條通道可多台備援。
+# 不保存任何憑證，也不記錄憑證存放位置。
 class Tunnel(Base):
     __tablename__ = "tunnels"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128))
     tunnel_uuid: Mapped[str | None] = mapped_column(String(36), unique=True)
-    config_method: Mapped[str] = mapped_column(String(16), default="config_yml")
-    host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
-    install_method: Mapped[str] = mapped_column(String(16), default="docker")
+    config_method: Mapped[str] = mapped_column(String(16), default="dashboard")
     created_on: Mapped[date | None] = mapped_column(Date)
-    credentials_location: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
 
-    host: Mapped[Device] = relationship()
     hostnames: Mapped[list["TunnelHostname"]] = relationship(
         back_populates="tunnel",
         cascade="all, delete-orphan",
         passive_deletes=True,
         order_by="TunnelHostname.hostname",
     )
+    connectors: Mapped[list["TunnelConnector"]] = relationship(
+        back_populates="tunnel",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="TunnelConnector.id",
+    )
+
+
+# 通道的一個 cloudflared 部署：執行設備刪除受限（RESTRICT），通道刪除時一併刪除（CASCADE）。
+# 設定檔路徑只適用本機 config.yml 管理的通道。
+class TunnelConnector(Base):
+    __tablename__ = "tunnel_connectors"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tunnel_id: Mapped[int] = mapped_column(ForeignKey("tunnels.id", ondelete="CASCADE"))
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    install_method: Mapped[str] = mapped_column(String(16), default="docker")
+    config_path: Mapped[str | None] = mapped_column(String(255))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    tunnel: Mapped[Tunnel] = relationship(back_populates="connectors")
+    device: Mapped[Device] = relationship()
 
 
 # Tunnel 的公開網址（主機名稱全域唯一）；可經由 Nginx 站台再到服務。

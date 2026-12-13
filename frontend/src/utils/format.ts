@@ -137,7 +137,7 @@ export const SSL_LABELS: Record<string, string> = {
   other: '其他',
 }
 
-export const TUNNEL_CONFIG_LABELS: Record<string, string> = { dashboard: '後台', config_yml: 'config.yml' }
+export const TUNNEL_CONFIG_LABELS: Record<string, string> = { dashboard: 'Cloudflare Dashboard', config_yml: '本機 config.yml' }
 
 export const ADDRESS_STATUS_LABELS: Record<string, string> = {
   anomaly: '異常',

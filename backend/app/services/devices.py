@@ -9,7 +9,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.errors import AppError
-from app.models import Device, DeviceType, Interface, NginxSite, Renewal, Service, Tunnel
+from app.models import (
+    Device,
+    DeviceType,
+    Interface,
+    NginxSite,
+    Renewal,
+    Service,
+    Tunnel,
+    TunnelConnector,
+)
 
 if TYPE_CHECKING:
     from app.schemas import DeviceIn
@@ -164,7 +173,7 @@ def _renewals(db: Session, device_id: int) -> list[dict]:
     return [{"kind": "到期項目", "id": r.id, "name": r.name} for r in rows]
 
 
-# 第三期：作為服務、Nginx 站台或 cloudflared 的執行主機。
+# 第三期：作為服務、Nginx 站台的執行主機，或部署了 Tunnel Connector。
 @device_reference
 def _hosted_records(db: Session, device_id: int) -> list[dict]:
     refs = [
@@ -175,9 +184,16 @@ def _hosted_records(db: Session, device_id: int) -> list[dict]:
         {"kind": "Nginx 站台主機", "id": n.id, "name": n.server_name}
         for n in db.scalars(select(NginxSite).where(NginxSite.host_device_id == device_id))
     ]
+    # 同一通道在此設備有多筆部署時只列一次
     refs += [
-        {"kind": "Tunnel 執行主機", "id": t.id, "name": t.name}
-        for t in db.scalars(select(Tunnel).where(Tunnel.host_device_id == device_id))
+        {"kind": "Tunnel Connector", "id": t.id, "name": t.name}
+        for t in db.scalars(
+            select(Tunnel)
+            .join(TunnelConnector)
+            .where(TunnelConnector.device_id == device_id)
+            .distinct()
+            .order_by(Tunnel.name)
+        )
     ]
     return refs
 

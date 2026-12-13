@@ -286,3 +286,105 @@ def test_upgrade_moves_site_upstream_to_root_location(tmp_path):
     assert blocked
     assert restored == [(1, 1), (2, None)]
     assert downgraded_violations == []
+
+
+def test_upgrade_moves_tunnel_deployment_to_connectors(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0011")
+        for device_id, name in [(1, "迷你主機-1"), (2, "NAS-1")]:
+            conn.execute(
+                _INSERT_DEVICE,
+                {"id": device_id, "name": name, "type": "NAS", "supply": "unknown", "source": None},
+            )
+        conn.execute(
+            text(
+                "INSERT INTO services (id, name, host_device_id, deploy_method, exposure) "
+                "VALUES (1, 'Homepage', 2, 'docker', 'tunnel')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO tunnels (id, name, tunnel_uuid, config_method, host_device_id, install_method, "
+                "created_on, credentials_location, notes) VALUES "
+                "(3, 'home', 'c1744f8b-faa1-48a4-9e5c-02ac921467fa', 'config_yml', 1, 'system', '2026-01-02', "
+                "'1Password / 舊憑證位置', '主要通道'), "
+                "(4, 'lab', NULL, 'dashboard', 2, 'docker', NULL, NULL, NULL)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO tunnel_hostnames (id, tunnel_id, hostname, service_id, internal_address, access_protected) "
+                "VALUES (7, 3, 'home.example.com', 1, 'http://192.168.50.10:80', 1), "
+                "(8, 4, 'lab.example.com', NULL, 'http://localhost:8080', 0)"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO config_snapshots (owner_type, owner_id, content, content_sha256, created_at) "
+                "VALUES ('tunnel', 3, 'tunnel: home', 'x', '2026-01-01 00:00:00')"
+            )
+        )
+        command.upgrade(config, "head")
+        connectors = conn.execute(
+            text(
+                "SELECT tunnel_id, device_id, install_method, config_path, notes "
+                "FROM tunnel_connectors ORDER BY tunnel_id"
+            )
+        ).all()
+        tunnel_columns = {row[1] for row in conn.execute(text("PRAGMA table_info(tunnels)"))}
+        tunnels = conn.execute(
+            text(
+                "SELECT id, name, tunnel_uuid, config_method, created_on, notes FROM tunnels ORDER BY id"
+            )
+        ).all()
+        hostnames = conn.execute(
+            text(
+                "SELECT id, tunnel_id, hostname, service_id, access_protected FROM tunnel_hostnames ORDER BY id"
+            )
+        ).all()
+        snapshots = conn.execute(
+            text("SELECT owner_type, owner_id, content FROM config_snapshots")
+        ).all()
+        fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+        dump = "\n".join(conn.connection.driver_connection.iterdump())
+        # 外鍵仍有效：仍被 Connector 參照的設備不能直接刪除，刪除通道連帶刪除 Connector
+        blocked = False
+        try:
+            with conn.begin_nested():
+                conn.execute(text("DELETE FROM devices WHERE id = 1"))
+        except IntegrityError:
+            blocked = True
+        with conn.begin_nested() as nested:
+            conn.execute(text("DELETE FROM tunnels WHERE id = 4"))
+            cascaded = conn.execute(
+                text("SELECT COUNT(*) FROM tunnel_connectors WHERE tunnel_id = 4")
+            ).scalar()
+            nested.rollback()
+        # 降版還原單一主機（取最早的 Connector），憑證位置無法復原
+        command.downgrade(config, "0011")
+        restored = conn.execute(
+            text(
+                "SELECT id, host_device_id, install_method, credentials_location FROM tunnels ORDER BY id"
+            )
+        ).all()
+        restored_hostnames = conn.execute(text("SELECT COUNT(*) FROM tunnel_hostnames")).scalar()
+    engine.dispose()
+    assert connectors == [(3, 1, "system", None, None), (4, 2, "docker", None, None)]
+    assert not {"host_device_id", "install_method", "credentials_location"} & tunnel_columns
+    assert tunnels == [
+        (3, "home", "c1744f8b-faa1-48a4-9e5c-02ac921467fa", "config_yml", "2026-01-02", "主要通道"),
+        (4, "lab", None, "dashboard", None, None),
+    ]
+    assert hostnames == [(7, 3, "home.example.com", 1, 1), (8, 4, "lab.example.com", None, 0)]
+    assert snapshots == [("tunnel", 3, "tunnel: home")]
+    assert fk_violations == []
+    # 舊的憑證位置直接刪除，不轉存到備註或其他欄位
+    assert "舊憑證位置" not in dump
+    assert blocked
+    assert cascaded == 0
+    assert restored == [(3, 1, "system", None), (4, 2, "docker", None)]
+    assert restored_hostnames == 2

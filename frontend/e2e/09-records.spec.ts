@@ -58,7 +58,7 @@ test('登記完整對外路徑：公開網址 → Tunnel → Nginx → 服務 �
   await page.goto('/tunnels')
   await page.getByRole('button', { name: '新增 Tunnel' }).click()
   await page.fill('input[name=tunnel-name]', 'home')
-  await pick(page, page.getByTestId('tunnel-host').locator('.n-base-selection'), 'Proxmox-1（Proxmox 主機）')
+  await pick(page, page.getByTestId('connector-device-0').locator('.n-base-selection'), 'Proxmox-1（Proxmox 主機）')
   await page.getByRole('button', { name: '儲存 Tunnel' }).click()
   await expect(page.getByRole('heading', { name: 'home', exact: true })).toBeVisible()
 

@@ -12,9 +12,17 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, get_or_404
 from app.errors import AppError
-from app.models import Device, IpAssignment, NginxSite, Service, Tunnel, TunnelHostname
+from app.models import (
+    Device,
+    IpAssignment,
+    NginxSite,
+    Service,
+    Tunnel,
+    TunnelConnector,
+    TunnelHostname,
+)
 from app.routers.nginx import SnapshotIn, SnapshotOut
-from app.schemas import OptionalLongText, OptionalText, Ref
+from app.schemas import OptionalAddress, OptionalLongText, OptionalText, Ref
 from app.services import snapshots
 from app.services.nginx_routing import hostname_target
 from app.services.secrets_guard import ensure_no_secret
@@ -26,15 +34,28 @@ OWNER = "tunnel"
 _HOSTNAME = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$")
 
 
+ConfigMethod = Literal["dashboard", "config_yml"]
+InstallMethod = Literal["docker", "system"]
+
+
+# 一筆 cloudflared 部署；帶 id 表示保留既有 Connector，不帶表示新增。
+class ConnectorIn(BaseModel):
+    id: int | None = None
+    device_id: int
+    install_method: InstallMethod = "docker"
+    config_path: OptionalAddress = None
+    notes: OptionalLongText = None
+
+
+# 通道與其完整 Connector 集合一起送出：新增時與第一筆部署同一交易建立，
+# 編輯時以最終集合取代（保留帶 id 的筆數），集合不可為空，避免先刪後加造成沒有部署的空窗。
 class TunnelIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     tunnel_uuid: OptionalText = None
-    config_method: Literal["dashboard", "config_yml"] = "config_yml"
-    host_device_id: int
-    install_method: Literal["docker", "system"] = "docker"
+    config_method: ConfigMethod = "dashboard"
     created_on: date | None = None
-    credentials_location: OptionalText = None
     notes: OptionalLongText = None
+    connectors: list[ConnectorIn] = Field(min_length=1)
 
     # Tunnel ID 若填寫必須是 UUID，並統一成小寫。
     @field_validator("tunnel_uuid")
@@ -77,17 +98,23 @@ class HostnameOut(BaseModel):
     notes: str | None
 
 
+class ConnectorOut(BaseModel):
+    id: int
+    device: Ref
+    install_method: InstallMethod
+    config_path: str | None
+    notes: str | None
+
+
 class TunnelOut(BaseModel):
     id: int
     name: str
     tunnel_uuid: str | None
-    config_method: str
-    host: Ref
-    install_method: str
+    config_method: ConfigMethod
     created_on: date | None
-    credentials_location: str | None
     notes: str | None
     modified_at: datetime | None
+    connectors: list[ConnectorOut]
     hostnames: list[HostnameOut]
 
 
@@ -129,24 +156,59 @@ def tunnel_out(db: Session, tunnel: Tunnel) -> TunnelOut:
         name=tunnel.name,
         tunnel_uuid=tunnel.tunnel_uuid,
         config_method=tunnel.config_method,
-        host=Ref(id=tunnel.host.id, name=tunnel.host.name),
-        install_method=tunnel.install_method,
         created_on=tunnel.created_on,
-        credentials_location=tunnel.credentials_location,
         notes=tunnel.notes,
         modified_at=current.created_at if current else None,
+        connectors=[
+            ConnectorOut(
+                id=c.id,
+                device=Ref(id=c.device.id, name=c.device.name),
+                install_method=c.install_method,
+                config_path=c.config_path,
+                notes=c.notes,
+            )
+            for c in tunnel.connectors
+        ],
         hostnames=[hostname_out(h) for h in tunnel.hostnames],
     )
 
 
-# 寫入 Tunnel 欄位：主機須存在；憑證位置與備註做機密偵測；Tunnel ID 重複時 409。
+# 寫入通道與 Connector 集合。所有檢查（設備存在、Connector 屬於此通道、設定檔路徑只用於本機管理、
+# 機密偵測）都在修改前完成，任何錯誤都不會留下部分變更；Tunnel ID 重複時回滾並回 409。
+# 未列在集合中的既有 Connector 由 delete-orphan 刪除，帶 id 的保留原 id。
 def _apply_tunnel(db: Session, tunnel: Tunnel, body: TunnelIn) -> None:
-    if db.get(Device, body.host_device_id) is None:
-        raise AppError(422, "invalid_reference", "執行主機不存在", field="host_device_id")
-    ensure_no_secret(body.credentials_location, "credentials_location")
+    existing = {c.id: c for c in tunnel.connectors}
+    seen: set[int] = set()
+    for i, item in enumerate(body.connectors):
+        if item.id is not None and (item.id not in existing or item.id in seen):
+            raise AppError(
+                422, "invalid_reference", "Connector 不屬於此 Tunnel", field=f"connectors.{i}.id"
+            )
+        if item.id is not None:
+            seen.add(item.id)
+        if db.get(Device, item.device_id) is None:
+            raise AppError(
+                422, "invalid_reference", "執行設備不存在", field=f"connectors.{i}.device_id"
+            )
+        if item.config_path and body.config_method != "config_yml":
+            raise AppError(
+                422,
+                "config_path_not_applicable",
+                "只有本機 config.yml 管理的 Tunnel 才能填設定檔路徑",
+                field=f"connectors.{i}.config_path",
+            )
+        ensure_no_secret(item.config_path, f"connectors.{i}.config_path")
+        ensure_no_secret(item.notes, f"connectors.{i}.notes")
     ensure_no_secret(body.notes, "notes")
-    for key, value in body.model_dump().items():
+    for key, value in body.model_dump(exclude={"connectors"}).items():
         setattr(tunnel, key, value)
+    connectors = []
+    for item in body.connectors:
+        connector = existing[item.id] if item.id is not None else TunnelConnector()
+        for key, value in item.model_dump(exclude={"id"}).items():
+            setattr(connector, key, value)
+        connectors.append(connector)
+    tunnel.connectors = connectors
     db.add(tunnel)
     try:
         db.commit()
@@ -182,7 +244,8 @@ def update_tunnel(tunnel_id: int, body: TunnelIn, db: DbSession) -> TunnelOut:
     return tunnel_out(db, tunnel)
 
 
-# 刪除 Tunnel 連同其公開網址與快照（前端會先顯示將刪除的公開網址數量請使用者確認）。
+# 刪除 Tunnel 連同其 Connector、公開網址與快照（前端會先顯示將刪除的公開網址數量請使用者確認）；
+# 執行設備本身不受影響。
 @router.delete("/tunnels/{tunnel_id}", status_code=204)
 def delete_tunnel(tunnel_id: int, db: DbSession) -> None:
     tunnel = get_or_404(db, Tunnel, tunnel_id, "Tunnel")
