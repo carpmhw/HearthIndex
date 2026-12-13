@@ -154,8 +154,9 @@ function remove() {
         <h2 id="proxy-title" class="section-title">反向代理</h2>
         <p v-if="!service.reverse_proxies.length" class="muted">尚無相關紀錄。</p>
         <ul class="plain">
-          <li v-for="p in service.reverse_proxies" :key="p.id">
+          <li v-for="p in service.reverse_proxies" :key="p.location_id">
             <RouterLink :to="`/nginx-sites/${p.id}`">{{ p.server_name }}:{{ p.listen_port }}</RouterLink>
+            <code class="location-path">{{ p.path }}</code>
             <span class="muted">於 {{ p.host_name }}</span>
           </li>
         </ul>
@@ -221,6 +222,13 @@ function remove() {
 .notes {
   white-space: pre-wrap;
   margin: 16px 0 0;
+}
+
+/* Location 路徑以等寬字呈現，保留大小寫與尾斜線的原樣 */
+.location-path {
+  font-family: var(--font-mono);
+  font-size: var(--text-aux);
+  word-break: break-all;
 }
 
 .plain {

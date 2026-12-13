@@ -59,11 +59,12 @@ watch(
   },
 )
 
-// 採用建議：設定經由站台，若站台有 upstream 服務且尚未選服務，一併帶入。
+// 採用建議：設定經由站台；只有站台根路徑 `/` 規則綁定服務且尚未選服務時才一併帶入，
+// 子路徑規則不代表整個網址，不從中任取。
 function adopt(s: Schemas['SiteSuggestion']) {
   state.value.nginx_site_id = s.id
-  const site = props.sites.find((x) => x.id === s.id)
-  if (site?.upstream && !state.value.service_id) state.value.service_id = site.upstream.id
+  const root = props.sites.find((x) => x.id === s.id)?.locations.find((l) => l.path === '/')
+  if (root?.service && !state.value.service_id) state.value.service_id = root.service.id
 }
 
 async function save() {

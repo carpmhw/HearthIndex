@@ -840,6 +840,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{service_id}/upstream-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Upstream Suggestions */
+        get: operations["upstream_suggestions_api_services__service_id__upstream_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/nginx-sites": {
         parameters: {
             query?: never;
@@ -890,6 +907,41 @@ export interface paths {
         /** Save Snapshot */
         post: operations["save_snapshot_api_nginx_sites__site_id__snapshots_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/nginx-sites/{site_id}/locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Location */
+        post: operations["create_location_api_nginx_sites__site_id__locations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/nginx-locations/{location_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Location */
+        put: operations["update_location_api_nginx_locations__location_id__put"];
+        post?: never;
+        /** Delete Location */
+        delete: operations["delete_location_api_nginx_locations__location_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2090,6 +2142,31 @@ export interface components {
             /** Zone Name */
             zone_name: string;
         };
+        /** LocationIn */
+        LocationIn: {
+            /** Path */
+            path: string;
+            /** Upstream */
+            upstream?: string | null;
+            /** Service Id */
+            service_id?: number | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** LocationOut */
+        LocationOut: {
+            /** Id */
+            id: number;
+            /** Site Id */
+            site_id: number;
+            /** Path */
+            path: string;
+            /** Upstream */
+            upstream: string | null;
+            service: components["schemas"]["Ref"] | null;
+            /** Notes */
+            notes: string | null;
+        };
         /** MacCheck */
         MacCheck: {
             /** Normalized */
@@ -2146,8 +2223,6 @@ export interface components {
             host_device_id: number;
             /** Server Name */
             server_name: string;
-            /** Upstream Service Id */
-            upstream_service_id?: number | null;
             /**
              * Listen Port
              * @default 80
@@ -2171,7 +2246,6 @@ export interface components {
             host: components["schemas"]["Ref"];
             /** Server Name */
             server_name: string;
-            upstream: components["schemas"]["Ref"] | null;
             /** Listen Port */
             listen_port: number;
             /**
@@ -2185,6 +2259,8 @@ export interface components {
             notes: string | null;
             /** Modified At */
             modified_at: string | null;
+            /** Locations */
+            locations: components["schemas"]["LocationOut"][];
         };
         /** NotificationLogOut */
         NotificationLogOut: {
@@ -2259,6 +2335,8 @@ export interface components {
             label: string;
             /** Link */
             link: string;
+            /** Note */
+            note?: string | null;
         };
         /** PendingDevice */
         PendingDevice: {
@@ -2401,6 +2479,10 @@ export interface components {
         ReverseProxy: {
             /** Id */
             id: number;
+            /** Location Id */
+            location_id: number;
+            /** Path */
+            path: string;
             /** Server Name */
             server_name: string;
             /** Listen Port */
@@ -4722,6 +4804,37 @@ export interface operations {
             };
         };
     };
+    upstream_suggestions_api_services__service_id__upstream_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                service_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_sites_api_nginx_sites_get: {
         parameters: {
             query?: never;
@@ -4924,6 +5037,105 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SnapshotOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_location_api_nginx_sites__site_id__locations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                site_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_location_api_nginx_locations__location_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                location_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_location_api_nginx_locations__location_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                location_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

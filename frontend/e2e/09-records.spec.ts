@@ -52,10 +52,8 @@ test('登記完整對外路徑：公開網址 → Tunnel → Nginx → 服務 �
   const homepage = await apiPost(page, '/api/services', { name: 'Homepage', host_device_id: vm.id, port: 3000, exposure: 'tunnel' })
   const sites = (await (await page.request.get('/api/nginx-sites')).json()) as { id: number; server_name: string; host: { name: string } }[]
   const site = sites.find((s) => s.host.name === 'NAS-2')!
-  const nas = (await (await page.request.get(`/api/nginx-sites/${site.id}`)).json()) as { host: { id: number } }
-  await page.request.put(`/api/nginx-sites/${site.id}`, {
-    data: { host_device_id: nas.host.id, server_name: 'home.example.com', listen_port: 80, upstream_service_id: homepage.id },
-  })
+  // 根路徑 `/` 綁定 Homepage；採用站台建議時只依根路徑帶入服務
+  await apiPost(page, `/api/nginx-sites/${site.id}/locations`, { path: '/', service_id: homepage.id })
 
   await page.goto('/tunnels')
   await page.getByRole('button', { name: '新增 Tunnel' }).click()

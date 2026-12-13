@@ -121,6 +121,7 @@ function removeHostname(h: Hostname) {
                 <RouterLink :to="seg.link">{{ seg.label }}</RouterLink>
               </li>
             </ol>
+            <p v-for="seg in (paths[h.id] ?? []).filter((x) => x.note)" :key="`note-${seg.kind}-${seg.id}`" class="review" data-testid="path-review">{{ seg.note }}</p>
           </li>
         </ul>
       </section>
@@ -204,6 +205,16 @@ function removeHostname(h: Hostname) {
 
 .spacer {
   flex: 1;
+}
+
+/* 手選服務與 Nginx 根路徑規則不一致：提示待核對，不改寫既有關聯 */
+.review {
+  margin: 6px 0 0;
+  color: var(--amber-ink);
+  background: var(--amber-soft);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: var(--text-aux);
 }
 
 /* 對外路徑以箭頭串接，窄螢幕自動換行 */

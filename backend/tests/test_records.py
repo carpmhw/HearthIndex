@@ -23,6 +23,12 @@ def _site(client, host_id, server_name="home.example.com", **fields):
     return response.json()
 
 
+def _location(client, site_id, path, **fields):
+    response = client.post(f"/api/nginx-sites/{site_id}/locations", json={"path": path, **fields})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
 def _tunnel(client, host_id, name="home", **fields):
     response = client.post("/api/tunnels", json={"name": name, "host_device_id": host_id, **fields})
     assert response.status_code == 201, response.text
@@ -109,7 +115,8 @@ def test_service_validation(client):
 def test_public_url_and_reverse_proxy_are_derived(client, stack):
     homepage = stack["homepage"]
     assert homepage["missing_tunnel_hostname"] is True
-    site = _site(client, stack["nas"]["id"], upstream_service_id=homepage["id"])
+    site = _site(client, stack["nas"]["id"])
+    _location(client, site["id"], "/", service_id=homepage["id"])
     tunnel = _tunnel(client, stack["mini"]["id"])
     _hostname(client, tunnel["id"], "home.example.com", service_id=homepage["id"])
     out = client.get(f"/api/services/{homepage['id']}").json()
@@ -249,7 +256,8 @@ def test_suggest_nginx_site_from_internal_address(client, stack):
 
 
 def test_full_exposure_path(client, stack):
-    site = _site(client, stack["nas"]["id"], upstream_service_id=stack["homepage"]["id"])
+    site = _site(client, stack["nas"]["id"])
+    _location(client, site["id"], "/", service_id=stack["homepage"]["id"])
     tunnel = _tunnel(client, stack["mini"]["id"])
     record = _hostname(
         client,

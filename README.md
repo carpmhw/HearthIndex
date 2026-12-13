@@ -147,6 +147,37 @@ Telegram 憑證只從環境變數讀取，不會寫入資料庫，也不會出�
 
 服務、Nginx 站台與 Tunnel 都是手動紀錄。輸入公開網址的內部位址時，系統會建議經由哪個 Nginx 站台，並串出到實體主機的完整路徑；設備詳細頁與「關聯圖」也會顯示這些關係。
 
+#### Nginx Location 規則
+
+一個站台可以依路徑把請求轉到不同目標，在站台詳細頁的「Location 規則」逐條新增、編輯或刪除。每條規則包含：
+
+- **路徑前綴**：以 `/` 開頭，例如 `/`、`/api/`。同一站台內不可重複，大小寫與結尾斜線照原樣保存（`/api` 與 `/api/` 是兩條規則）。
+- **upstream 位址**：`http://` 或 `https://` 開頭，可填 IP、主機名稱、容器名稱或 `localhost`，可加 Port 與路徑，例如 `http://192.168.50.10:3000`、`http://socket:9000`。不能包含帳號密碼。
+- **對應服務**（選填）：選了服務後，系統依服務所在主機的每個 IP 和服務 Port 列出建議位址，按「採用」才會填入，不會覆蓋已填寫的位址。
+
+位址與服務至少要填一項。服務頁的「反向代理」只列出明確綁定該服務的規則，只填位址的規則不會被猜成某個服務。
+
+**根路徑 `/`** 有特別的用途：公開網址經由此站台、但沒有自己選服務時，對外路徑與關聯圖只用 `/` 規則的服務，不會從 `/api/` 等子路徑任選一條。公開網址自己選的服務與 `/` 規則的服務不同時，對外路徑會標示「待核對」，但保留原本的選擇。從舊版升級時，原本設定了 upstream 服務的站台會轉成一條只有服務、沒有位址的 `/` 規則。
+
+API 範例（需先登入取得 session cookie）：
+
+```bash
+# 新增規則：/api/ 轉到後端容器，並綁定服務 12
+curl -b cookies.txt -X POST http://localhost:8470/api/nginx-sites/3/locations \
+  -H 'Content-Type: application/json' \
+  -d '{"path": "/api/", "upstream": "http://backend:8000", "service_id": 12}'
+
+# 依服務 12 的主機 IP 取得建議位址
+curl -b cookies.txt http://localhost:8470/api/services/12/upstream-suggestions
+
+# 修改或刪除單一規則，不影響同站台的其他規則
+curl -b cookies.txt -X PUT http://localhost:8470/api/nginx-locations/7 \
+  -H 'Content-Type: application/json' -d '{"path": "/", "upstream": "http://frontend:3000"}'
+curl -b cookies.txt -X DELETE http://localhost:8470/api/nginx-locations/7
+```
+
+同一站台已有相同路徑時回應 409，未填任何目標時回應 422。
+
 Tunnel 與 Nginx 的設定內容可以貼上存檔，每次修改保留一個版本並可檢視差異，但系統**不保存任何機密**。存檔前會檢查並拒絕：
 
 - 私鑰區塊（`-----BEGIN ... PRIVATE KEY-----`）

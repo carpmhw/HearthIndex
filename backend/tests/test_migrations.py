@@ -3,6 +3,7 @@ from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from alembic import command
 from app.db import Base, make_engine
@@ -202,3 +203,86 @@ def test_upgrade_creates_cloud_category_when_missing(tmp_path):
     types, _ = _upgrade_from_0008(tmp_path, prepare)
     assert types["雲端廠商"].category == "雲端"
     assert types["VPS"].category == "外部主機"
+
+
+def test_upgrade_moves_site_upstream_to_root_location(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0010")
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "NAS-1", "type": "NAS", "supply": "unknown", "source": None},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO services (id, name, host_device_id, deploy_method, exposure) "
+                "VALUES (1, 'Homepage', 1, 'docker', 'tunnel')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO nginx_sites (id, host_device_id, server_name, upstream_service_id, listen_port, ssl_source) "
+                "VALUES (1, 1, 'home.example.com', 1, 443, 'letsencrypt'), (2, 1, 'idle.example.com', NULL, 80, 'none')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO config_snapshots (owner_type, owner_id, content, content_sha256, created_at) "
+                "VALUES ('nginx_site', 1, 'server {}', 'x', '2026-01-01 00:00:00')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO tunnels (id, name, config_method, host_device_id, install_method) VALUES (1, 'home', 'config_yml', 1, 'docker')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO tunnel_hostnames (id, tunnel_id, hostname, nginx_site_id, internal_address, access_protected) "
+                "VALUES (1, 1, 'home.example.com', 1, 'http://192.168.50.10:443', 0)"
+            )
+        )
+        command.upgrade(config, "head")
+        locations = conn.execute(
+            text("SELECT site_id, path, upstream, service_id FROM nginx_locations ORDER BY id")
+        ).all()
+        site_columns = [row[1] for row in conn.execute(text("PRAGMA table_info(nginx_sites)"))]
+        sites = conn.execute(
+            text("SELECT id, server_name, listen_port, ssl_source FROM nginx_sites ORDER BY id")
+        ).all()
+        snapshots = conn.execute(text("SELECT owner_id, content FROM config_snapshots")).all()
+        fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+        hostname_fks = {
+            row[2]: row[3]
+            for row in conn.execute(text("PRAGMA foreign_key_list(tunnel_hostnames)"))
+        }
+        # 重建後外鍵仍有效：被公開網址經由的站台不能直接刪除
+        blocked = False
+        try:
+            with conn.begin_nested():
+                conn.execute(text("DELETE FROM nginx_sites WHERE id = 1"))
+        except IntegrityError:
+            blocked = True
+        # 降版只保留 `/` 規則的服務
+        command.downgrade(config, "0010")
+        restored = conn.execute(
+            text("SELECT id, upstream_service_id FROM nginx_sites ORDER BY id")
+        ).all()
+        downgraded_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+    engine.dispose()
+    # 有 upstream 的站台轉為 `/` 規則保留服務，不猜測位址；沒有 upstream 的站台保持空規則
+    assert locations == [(1, "/", None, 1)]
+    assert "upstream_service_id" not in site_columns
+    assert sites == [
+        (1, "home.example.com", 443, "letsencrypt"),
+        (2, "idle.example.com", 80, "none"),
+    ]
+    assert snapshots == [(1, "server {}")]
+    assert fk_violations == []
+    assert hostname_fks["nginx_sites"] == "nginx_site_id"
+    assert blocked
+    assert restored == [(1, 1), (2, None)]
+    assert downgraded_violations == []

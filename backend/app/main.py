@@ -49,6 +49,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     notifications.router,
     services.router,
     nginx.router,
+    nginx.locations_router,
     tunnels.router,
     attachments.router,
     overview.router,

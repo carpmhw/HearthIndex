@@ -35,6 +35,10 @@ OptionalText = Annotated[
 OptionalLongText = Annotated[
     Annotated[str, Field(max_length=10000)] | None, BeforeValidator(_blank_to_none)
 ]
+# 位址類選填欄位（例如 Nginx upstream），長度與網址欄位一致
+OptionalAddress = Annotated[
+    Annotated[str, Field(max_length=255)] | None, BeforeValidator(_blank_to_none)
+]
 
 
 class Ref(BaseModel):

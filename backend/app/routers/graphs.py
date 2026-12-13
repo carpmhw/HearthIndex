@@ -11,6 +11,7 @@ from app.models import Device, DeviceType, Interface, IpAssignment, Network, Ser
 from app.schemas import Ref, device_icon
 from app.services import addressing
 from app.services.devices import INACTIVE_STATUSES
+from app.services.nginx_routing import hostname_target
 
 router = APIRouter(prefix="/graphs", tags=["graphs"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -151,6 +152,7 @@ def _hosts(db: Session, b: _Builder) -> None:
 
 
 # 對外路徑圖：公開網址 → Tunnel → Nginx（若有）→ 服務 → 主機；直接開 Port 的服務為「網址 → 服務」。
+# 服務與 Tunnel 路徑共用解析；手選服務與根路徑規則不一致時，連線標示「待核對」。
 def _exposure(db: Session, b: _Builder) -> None:
     for record in db.scalars(select(TunnelHostname).order_by(TunnelHostname.hostname)):
         hostname = b.node(
@@ -186,11 +188,11 @@ def _exposure(db: Session, b: _Builder) -> None:
             )
             b.edge(previous, site_id)
             previous = site_id
-        service = record.service or (site.upstream if site else None)
-        if service is not None:
-            service_id = b.service(service)
-            b.edge(previous, service_id)
-            b.edge(service_id, b.device(service.host))
+        target = hostname_target(record)
+        if target.service is not None:
+            service_id = b.service(target.service)
+            b.edge(previous, service_id, "待核對" if target.conflict else None)
+            b.edge(service_id, b.device(target.service.host))
     direct = db.scalars(select(Service).where(Service.exposure == "direct_port"))
     for service in direct:
         if not service.direct_public_url:

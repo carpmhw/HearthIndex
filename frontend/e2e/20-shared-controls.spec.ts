@@ -425,14 +425,13 @@ test.describe('缺值與空狀態', () => {
     await expect(page.locator('section', { hasText: '反向代理' })).toContainText('尚無相關紀錄')
   })
 
-  test('設定：沒有版本時顯示「尚無設定版本」，未指定 upstream 為「未設定」', async ({ page }) => {
+  test('設定：沒有版本時顯示「尚無設定版本」，沒有 Location 規則時顯示「尚無規則」', async ({ page }) => {
     const host = await deviceId(page, 'UI-感測器-03')
     const existing = (await (await page.request.get('/api/nginx-sites')).json()) as { id: number; server_name: string }[]
     const site = existing.find((s) => s.server_name === 'ui-empty.example.com') ?? (await apiPost(page, '/api/nginx-sites', { server_name: 'ui-empty.example.com', listen_port: 80, host_device_id: host }))
     await page.goto(`/nginx-sites/${site.id}`)
     await expect(page.locator('main')).toContainText('尚無設定版本')
-    const fact = (label: string) => page.locator('.facts div', { has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd')
-    await expect(fact('upstream 服務')).toHaveText('未設定')
+    await expect(page.locator('section', { hasText: 'Location 規則' })).toContainText('尚無規則')
   })
 
   test('服務清單區分載入中、讀取失敗、無紀錄與篩選無結果，可修改條件恢復', async ({ page }) => {

@@ -6,15 +6,14 @@ import { SSL_LABELS, toOptions } from '../utils/format'
 
 type Site = Schemas['NginxSiteOut']
 
-// 新增或編輯 Nginx 站台；upstream 指向服務，讓服務頁能反查到反向代理。
-const props = defineProps<{ site: Site | null; devices: Schemas['DeviceOut'][]; services: Schemas['ServiceOut'][] }>()
+// 新增或編輯 Nginx 站台的基本欄位；代理目標改在站台詳情逐條維護 Location 規則，不在這裡設定。
+const props = defineProps<{ site: Site | null; devices: Schemas['DeviceOut'][] }>()
 const show = defineModel<boolean>('show', { required: true })
 const emit = defineEmits<{ saved: [Site] }>()
 
 const form = reactive({
   host_device_id: null as number | null,
   server_name: '',
-  upstream_service_id: null as number | null,
   listen_port: 80,
   ssl_source: 'none' as Site['ssl_source'],
   config_path: '',
@@ -29,7 +28,6 @@ watch(show, (open) => {
   Object.assign(form, {
     host_device_id: s?.host.id ?? null,
     server_name: s?.server_name ?? '',
-    upstream_service_id: s?.upstream?.id ?? null,
     listen_port: s?.listen_port ?? 80,
     ssl_source: s?.ssl_source ?? 'none',
     config_path: s?.config_path ?? '',
@@ -42,7 +40,6 @@ async function save() {
   const body = {
     host_device_id: form.host_device_id as number,
     server_name: form.server_name,
-    upstream_service_id: form.upstream_service_id,
     listen_port: form.listen_port,
     ssl_source: form.ssl_source,
     config_path: form.config_path,
@@ -73,9 +70,6 @@ async function save() {
         </div>
         <NFormItem label="執行主機">
           <NSelect v-model:value="form.host_device_id" :options="devices.map((d) => ({ label: `${d.name}（${d.type_name}）`, value: d.id }))" filterable data-testid="site-host" />
-        </NFormItem>
-        <NFormItem label="upstream 服務">
-          <NSelect v-model:value="form.upstream_service_id" :options="services.map((s) => ({ label: `${s.name}（${s.host.name}）`, value: s.id }))" filterable clearable data-testid="site-upstream" />
         </NFormItem>
         <div class="two">
           <NFormItem label="SSL 憑證來源"><NSelect v-model:value="form.ssl_source" :options="toOptions(SSL_LABELS)" /></NFormItem>

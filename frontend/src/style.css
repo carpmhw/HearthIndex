@@ -281,6 +281,11 @@ h3 {
   width: min(860px, calc(100vw - 24px));
 }
 
+/* 確認對話框的多段說明（例如刪除前列出受影響對象）；同樣在 body 底下，只能放全域 */
+.dialog-line {
+  margin: 0 0 6px;
+}
+
 .stack {
   display: flex;
   flex-direction: column;

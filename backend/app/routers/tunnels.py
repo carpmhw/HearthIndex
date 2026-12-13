@@ -16,6 +16,7 @@ from app.models import Device, IpAssignment, NginxSite, Service, Tunnel, TunnelH
 from app.routers.nginx import SnapshotIn, SnapshotOut
 from app.schemas import OptionalLongText, OptionalText, Ref
 from app.services import snapshots
+from app.services.nginx_routing import hostname_target
 from app.services.secrets_guard import ensure_no_secret
 
 router = APIRouter(tags=["tunnels"])
@@ -95,6 +96,8 @@ class PathSegment(BaseModel):
     id: int
     label: str
     link: str
+    # 需要人工核對的說明（例如手選服務與 Nginx 根路徑規則不一致）；沒有時為 None
+    note: str | None = None
 
 
 class SiteSuggestion(BaseModel):
@@ -274,7 +277,7 @@ def suggest_sites(address: str, db: DbSession) -> list[SiteSuggestion]:
 
 
 # 公開網址的完整對外路徑：公開網址 → Tunnel → Nginx（若有）→ 服務 → 執行主機 → 「安裝於」上層。
-# 未直接指定服務時，沿用經由站台的 upstream 服務。
+# 服務依共用解析：手選服務優先並保留，未手選時只取站台根路徑 `/` 規則的服務；兩者不一致時標示待核對。
 @router.get("/tunnel-hostnames/{hostname_id}/path", response_model=list[PathSegment])
 def hostname_path(hostname_id: int, db: DbSession) -> list[PathSegment]:
     record = get_or_404(db, TunnelHostname, hostname_id, "公開網址")
@@ -302,11 +305,21 @@ def hostname_path(hostname_id: int, db: DbSession) -> list[PathSegment]:
                 link=f"/nginx-sites/{site.id}",
             )
         )
-    service = record.service or (site.upstream if site else None)
+    target = hostname_target(record)
+    service = target.service
     if service is not None:
+        note = (
+            f"Nginx 根路徑 / 指向「{target.conflict.name}」，與此公開網址指定的服務不同，待核對"
+            if target.conflict
+            else None
+        )
         path.append(
             PathSegment(
-                kind="service", id=service.id, label=service.name, link=f"/services/{service.id}"
+                kind="service",
+                id=service.id,
+                label=service.name,
+                link=f"/services/{service.id}",
+                note=note,
             )
         )
         device: Device | None = service.host

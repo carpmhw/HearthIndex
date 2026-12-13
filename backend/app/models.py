@@ -380,7 +380,7 @@ class Service(Base):
     host: Mapped[Device] = relationship()
 
 
-# Nginx 反向代理站台；同一主機上 server_name + 監聽 Port 唯一。
+# Nginx 反向代理站台；同一主機上 server_name + 監聽 Port 唯一。代理目標由零至多條 Location 記錄。
 class NginxSite(Base):
     __tablename__ = "nginx_sites"
     __table_args__ = (UniqueConstraint("host_device_id", "server_name", "listen_port"),)
@@ -388,16 +388,35 @@ class NginxSite(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     host_device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
     server_name: Mapped[str] = mapped_column(String(255))
-    upstream_service_id: Mapped[int | None] = mapped_column(
-        ForeignKey("services.id", ondelete="RESTRICT")
-    )
     listen_port: Mapped[int] = mapped_column(default=80)
     ssl_source: Mapped[str] = mapped_column(String(24), default="none")
     config_path: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
 
     host: Mapped[Device] = relationship()
-    upstream: Mapped[Service | None] = relationship()
+    locations: Mapped[list["NginxLocation"]] = relationship(
+        back_populates="site",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="NginxLocation.path",
+    )
+
+
+# 站台的前綴 Location 規則：路徑在站內唯一，保留大小寫與尾斜線；upstream 位址與服務至少填一項。
+# 只記錄明確的前綴，不解析設定快照，也不模擬正規表示式或 rewrite。
+class NginxLocation(Base):
+    __tablename__ = "nginx_locations"
+    __table_args__ = (UniqueConstraint("site_id", "path"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    site_id: Mapped[int] = mapped_column(ForeignKey("nginx_sites.id", ondelete="CASCADE"))
+    path: Mapped[str] = mapped_column(String(255))
+    upstream: Mapped[str | None] = mapped_column(String(255))
+    service_id: Mapped[int | None] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    notes: Mapped[str | None] = mapped_column(Text)
+
+    site: Mapped[NginxSite] = relationship(back_populates="locations")
+    service: Mapped[Service | None] = relationship()
 
 
 # Cloudflare Tunnel；只記錄憑證「存放在哪裡」，絕不保存憑證本身。

@@ -7,7 +7,15 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db, get_or_404
 from app.errors import AppError
-from app.models import Device, NginxSite, Service, TunnelHostname
+from app.models import (
+    Device,
+    Interface,
+    IpAssignment,
+    NginxLocation,
+    NginxSite,
+    Service,
+    TunnelHostname,
+)
 from app.schemas import OptionalLongText, OptionalText, Ref
 
 router = APIRouter(prefix="/services", tags=["services"])
@@ -38,8 +46,11 @@ class PublicUrl(BaseModel):
     access_protected: bool
 
 
+# 一條明確綁定此服務的 Location；id 為站台 id（供連結），同站台多條規則各列一筆。
 class ReverseProxy(BaseModel):
     id: int
+    location_id: int
+    path: str
     server_name: str
     listen_port: int
     host_name: str
@@ -62,17 +73,19 @@ class ServiceOut(BaseModel):
     missing_tunnel_hostname: bool
 
 
-# 組出服務輸出：公開網址與反向代理都從 Tunnel 公開網址、Nginx 站台反查，不在服務上另存。
+# 組出服務輸出：公開網址與反向代理都從 Tunnel 公開網址、Nginx Location 反查，不在服務上另存。
+# 反向代理只列明確綁定此服務的規則；只填位址的規則不猜測對應服務。
 def service_out(db: Session, service: Service) -> ServiceOut:
     hostnames = db.scalars(
         select(TunnelHostname)
         .where(TunnelHostname.service_id == service.id)
         .order_by(TunnelHostname.hostname)
     ).all()
-    sites = db.scalars(
-        select(NginxSite)
-        .where(NginxSite.upstream_service_id == service.id)
-        .order_by(NginxSite.server_name)
+    locations = db.scalars(
+        select(NginxLocation)
+        .join(NginxSite)
+        .where(NginxLocation.service_id == service.id)
+        .order_by(NginxSite.server_name, NginxSite.listen_port, NginxLocation.path)
     ).all()
     return ServiceOut(
         id=service.id,
@@ -97,9 +110,14 @@ def service_out(db: Session, service: Service) -> ServiceOut:
         ],
         reverse_proxies=[
             ReverseProxy(
-                id=s.id, server_name=s.server_name, listen_port=s.listen_port, host_name=s.host.name
+                id=loc.site.id,
+                location_id=loc.id,
+                path=loc.path,
+                server_name=loc.site.server_name,
+                listen_port=loc.site.listen_port,
+                host_name=loc.site.host.name,
             )
-            for s in sites
+            for loc in locations
         ],
         missing_tunnel_hostname=service.exposure == "tunnel" and not hostnames,
     )
@@ -170,7 +188,7 @@ def update_service(service_id: int, body: ServiceIn, db: DbSession) -> ServiceOu
     return service_out(db, service)
 
 
-# 仍被 Nginx 站台或 Tunnel 公開網址參照時不能刪除，並列出參照者。
+# 仍被 Nginx Location 規則或 Tunnel 公開網址參照時不能刪除，並列出參照者（規則標示站台與路徑）。
 @router.delete("/{service_id}", status_code=204)
 def delete_service(service_id: int, db: DbSession) -> None:
     service = get_or_404(db, Service, service_id, "服務")
@@ -178,11 +196,31 @@ def delete_service(service_id: int, db: DbSession) -> None:
         {"kind": "公開網址", "id": h.id, "name": h.hostname}
         for h in db.scalars(select(TunnelHostname).where(TunnelHostname.service_id == service_id))
     ] + [
-        {"kind": "Nginx 站台", "id": s.id, "name": s.server_name}
-        for s in db.scalars(select(NginxSite).where(NginxSite.upstream_service_id == service_id))
+        {
+            "kind": "Nginx 規則",
+            "id": loc.id,
+            "name": f"{loc.site.server_name}:{loc.site.listen_port} {loc.path}",
+        }
+        for loc in db.scalars(select(NginxLocation).where(NginxLocation.service_id == service_id))
     ]
     if conflicts:
         names = "、".join(c["name"] for c in conflicts)
         raise AppError(409, "service_referenced", f"仍被參照：{names}", conflicts=conflicts)
     db.delete(service)
     db.commit()
+
+
+# 依服務執行主機的每個 IP 與服務 Port 建議 upstream 位址（多 IP 全列為候選，依位址排序）；
+# 只是建議，由使用者採用，不反解析容器名稱。服務沒有 Port 時只給 IP。
+@router.get("/{service_id}/upstream-suggestions", response_model=list[str])
+def upstream_suggestions(service_id: int, db: DbSession) -> list[str]:
+    service = get_or_404(db, Service, service_id, "服務")
+    ips = db.scalars(
+        select(IpAssignment.ip)
+        .join(Interface)
+        .where(Interface.device_id == service.host_device_id)
+        .order_by(IpAssignment.ip_int)
+        .distinct()
+    ).all()
+    suffix = f":{service.port}" if service.port else ""
+    return [f"http://{ip}{suffix}" for ip in ips]
