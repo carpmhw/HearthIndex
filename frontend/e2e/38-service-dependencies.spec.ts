@@ -84,7 +84,7 @@ test('自訂類型改名後兩端同步顯示，使用中不能刪除', async ({
     kind_id: kind.id,
   })
   await page.reload()
-  await page.getByRole('button', { name: '改名 檔案同步' }).click()
+  await page.getByRole('button', { name: '編輯 檔案同步' }).click()
   await page.getByRole('textbox', { name: '檔案同步 的新名稱' }).fill('雙向同步')
   await page.getByRole('button', { name: '儲存', exact: true }).click()
   await expect(page.getByTestId('kind-雙向同步')).toContainText('1 筆關聯')
@@ -122,7 +122,7 @@ for (const [width, theme] of [
     await page.screenshot({ path: `test-results/dependencies-dialog-${width}-${theme}.png` })
     await page.keyboard.press('Escape')
     await page.goto('/dependency-kinds')
-    await expect(page.getByTestId('kind-list').locator('li')).toHaveCount(14)
+    await expect(page.getByTestId('kind-list').locator('li')).toHaveCount(15)
     expect(await overflow()).toBe(0)
     await page.screenshot({ path: `test-results/dependencies-kinds-${width}-${theme}.png`, fullPage: true })
   })

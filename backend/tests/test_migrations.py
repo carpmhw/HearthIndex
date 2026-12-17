@@ -756,26 +756,27 @@ def test_upgrade_adds_unspecified_network_mode_and_keeps_ports(tmp_path):
 
 
 BUILTIN_DEPENDENCY_KINDS = [
-    ("proxy", "代理轉發"),
-    ("shared_network", "共用網路"),
-    ("gateway", "網路閘道"),
-    ("api", "API 呼叫"),
-    ("auth", "身分驗證"),
-    ("database", "資料庫"),
-    ("cache", "快取"),
-    ("data_query", "資料查詢"),
-    ("message_queue", "訊息佇列"),
-    ("metrics_scrape", "監控採集"),
-    ("health_check", "健康檢查"),
-    ("notification", "通知發送"),
-    ("other", "其他"),
+    ("proxy", "代理轉發", "forward"),
+    ("shared_network", "共用網路", "none"),
+    ("gateway", "網路閘道", "both"),
+    ("api", "API 呼叫", "both"),
+    ("auth", "身分驗證", "both"),
+    ("database", "資料庫", "both"),
+    ("cache", "快取", "both"),
+    ("data_query", "資料查詢", "reverse"),
+    ("message_queue", "訊息佇列", "forward"),
+    ("metrics_scrape", "監控採集", "reverse"),
+    ("health_check", "健康檢查", "both"),
+    ("notification", "通知發送", "forward"),
+    ("data_write", "資料寫入", "forward"),
+    ("other", "其他", "none"),
 ]
 
 
 def test_fresh_database_seeds_dependency_kinds(anon_client):
     with anon_client.app.state.engine.connect() as conn:
         kinds = conn.execute(
-            text("SELECT code, name FROM dependency_kinds ORDER BY sort_order")
+            text("SELECT code, name, default_flow FROM dependency_kinds ORDER BY sort_order")
         ).all()
     assert [tuple(k) for k in kinds] == BUILTIN_DEPENDENCY_KINDS
 
@@ -810,8 +811,143 @@ def test_upgrade_adds_dependency_tables_without_generating_relations(tmp_path):
         ).all()
         fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
     engine.dispose()
-    assert [k[0] for k in kinds] == [code for code, _ in BUILTIN_DEPENDENCY_KINDS]
+    assert [k[0] for k in kinds] == [code for code, _, _ in BUILTIN_DEPENDENCY_KINDS]
     # 不從備註或網路設定生成手填關聯；既有共用網路照舊
     assert relations == []
     assert networks == [(2, 1)]
+    assert fk_violations == []
+
+
+def _upgrade_from_0017(tmp_path, prepare):
+    """建立 0017 的舊庫、以 prepare 寫入舊資料後升到最新版，回傳升級後的類型、關聯與外鍵檢查。"""
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0017")
+        prepare(conn)
+        command.upgrade(config, "head")
+        kinds = conn.execute(
+            text(
+                "SELECT id, code, name, default_flow, sort_order FROM dependency_kinds "
+                "ORDER BY sort_order, id"
+            )
+        ).all()
+        relations = conn.execute(
+            text(
+                "SELECT id, source_service_id, target_service_id, kind_id, target_port_id, path, "
+                "flow_override FROM service_dependencies ORDER BY id"
+            )
+        ).all()
+        fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+    engine.dispose()
+    return kinds, relations, fk_violations
+
+
+def test_upgrade_empty_database_adds_flows_and_data_write(tmp_path):
+    kinds, relations, fk_violations = _upgrade_from_0017(tmp_path, lambda conn: None)
+    assert [(code, name, flow) for _, code, name, flow, _ in kinds] == BUILTIN_DEPENDENCY_KINDS
+    assert relations == []
+    assert fk_violations == []
+
+
+def test_downgrade_drops_data_write_and_its_relations(tmp_path):
+    engine = make_engine(tmp_path / "old.db")
+    config = Config()
+    config.set_main_option("script_location", str(ALEMBIC_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "head")
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "VM-1", "type": "虛擬機", "supply": "unknown", "source": None},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO services (id, name, host_device_id, deploy_method) VALUES "
+                "(1, 'Alloy', 1, 'docker'), (2, 'Prometheus', 1, 'docker')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO service_dependencies (source_service_id, target_service_id, kind_id, "
+                "flow_override) SELECT 1, 2, id, 'both' FROM dependency_kinds "
+                "WHERE code IN ('data_write', 'api')"
+            )
+        )
+        command.downgrade(config, "0017")
+        codes = conn.execute(text("SELECT code FROM dependency_kinds")).scalars().all()
+        kept = conn.execute(text("SELECT COUNT(*) FROM service_dependencies")).scalar()
+        fk_violations = conn.execute(text("PRAGMA foreign_key_check")).all()
+    engine.dispose()
+    assert "data_write" not in codes
+    assert kept == 1
+    assert fk_violations == []
+
+
+def test_upgrade_sets_flows_by_code_and_keeps_relations_inheriting(tmp_path):
+    def prepare(conn):
+        conn.execute(
+            _INSERT_DEVICE,
+            {"id": 1, "name": "VM-1", "type": "虛擬機", "supply": "unknown", "source": None},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO services (id, name, host_device_id, deploy_method) VALUES "
+                "(1, 'Alloy', 1, 'docker'), (2, 'Exporter', 1, 'docker'), (3, 'Prometheus', 1, 'docker')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO service_ports (id, service_id, host_port, container_port, transport, app_protocol) "
+                "VALUES (7, 2, 9100, NULL, 'tcp', 'http')"
+            )
+        )
+        # 內建類型被改名、使用者自建了同名「資料寫入」與「監控採集」以外的自訂類型
+        conn.execute(
+            text("UPDATE dependency_kinds SET name = '指標採集' WHERE code = 'metrics_scrape'")
+        )
+        conn.execute(
+            text(
+                "INSERT INTO dependency_kinds (id, code, name, sort_order) VALUES "
+                "(50, NULL, '資料寫入', 13), (51, NULL, '資料寫入（內建）', 14), (52, NULL, '監控採集', 15)"
+            )
+        )
+        scrape = conn.execute(
+            text("SELECT id FROM dependency_kinds WHERE code = 'metrics_scrape'")
+        ).scalar()
+        conn.execute(
+            text(
+                "INSERT INTO service_dependencies "
+                "(id, source_service_id, target_service_id, kind_id, target_port_id, path) VALUES "
+                "(1, 1, 2, :scrape, 7, '/metrics'), (2, 1, 3, 50, NULL, NULL)"
+            ),
+            {"scrape": scrape},
+        )
+
+    kinds, relations, fk_violations = _upgrade_from_0017(tmp_path, prepare)
+    by_name = {name: (kind_id, code, flow) for kind_id, code, name, flow, _ in kinds}
+    # 預設依穩定代碼決定，改名不影響；自訂類型（含同名者）一律無方向，保留原 id 與名稱
+    assert by_name["指標採集"][1:] == ("metrics_scrape", "reverse")
+    assert by_name["資料寫入"] == (50, None, "none")
+    assert by_name["資料寫入（內建）"] == (51, None, "none")
+    assert by_name["監控採集"] == (52, None, "none")
+    # 新內建類型避開既有名稱、加流水號
+    assert by_name["資料寫入（內建）2"][1:] == ("data_write", "forward")
+    # 排序：資料寫入插在通知發送與其他之間，自訂類型仍在內建之後
+    assert [k[2] for k in kinds][-6:] == [
+        "通知發送",
+        "資料寫入（內建）2",
+        "其他",
+        "資料寫入",
+        "資料寫入（內建）",
+        "監控採集",
+    ]
+    # 既有關聯一律繼承類型預設，來源、目標、埠與路徑不變
+    scrape_id = by_name["指標採集"][0]
+    assert relations == [
+        (1, 1, 2, scrape_id, 7, "/metrics", None),
+        (2, 1, 3, 50, None, None, None),
+    ]
     assert fk_violations == []

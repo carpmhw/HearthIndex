@@ -3,7 +3,7 @@
 關聯只是紀錄，不是入口：不寫入存取摘要、不改網路模式或埠發布，也不會對任何服務發出請求。
 """
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -24,10 +24,14 @@ DbSession = Annotated[Session, Depends(get_db)]
 SHARED_NETWORK = "shared_network"
 # 關聯路徑：以 / 起始、不含空白，例如 /metrics
 DependencyPath = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^/\S*$")]
+# 資料流向：forward＝來源傳給目標、reverse＝目標傳給來源、both＝雙向、none＝無方向
+Flow = Literal["forward", "reverse", "both", "none"]
 
 
 class KindIn(BaseModel):
     name: Annotated[str, Field(max_length=64)]
+    # 新增時省略＝無方向；更新時省略＝保留原值（以 model_fields_set 區分），不接受 null
+    default_flow: Flow = "none"
 
 
 class KindOut(BaseModel):
@@ -37,12 +41,14 @@ class KindOut(BaseModel):
     builtin: bool
     # 使用此類型的關聯數
     usage: int
+    default_flow: Flow
 
 
 class KindRef(BaseModel):
     id: int
     code: str | None
     name: str
+    default_flow: Flow
 
 
 class DependencyIn(BaseModel):
@@ -52,6 +58,8 @@ class DependencyIn(BaseModel):
     target_port_id: int | None = None
     path: DependencyPath | None = None
     notes: OptionalLongText = None
+    # 個別覆寫：null＝跟隨類型；新增時省略＝跟隨，更新時省略＝保留原值，明傳 null＝恢復繼承
+    flow_override: Flow | None = None
 
 
 class DependencyOut(BaseModel):
@@ -65,6 +73,9 @@ class DependencyOut(BaseModel):
     notes: str | None
     # True＝由 Docker 網路設定推導，只能從該設定修改
     readonly: bool
+    flow_override: Flow | None
+    # 覆寫優先、否則類型預設；以原依賴的來源與目標為準，從哪一端查看都相同
+    effective_flow: Flow
 
 
 def _service_ref(service: Service) -> ServiceRef:
@@ -74,7 +85,7 @@ def _service_ref(service: Service) -> ServiceRef:
 
 
 def _kind_ref(kind: DependencyKind) -> KindRef:
-    return KindRef(id=kind.id, code=kind.code, name=kind.name)
+    return KindRef(id=kind.id, code=kind.code, name=kind.name, default_flow=kind.default_flow)
 
 
 def dependency_out(relation: ServiceDependency) -> DependencyOut:
@@ -87,6 +98,8 @@ def dependency_out(relation: ServiceDependency) -> DependencyOut:
         path=relation.path,
         notes=relation.notes,
         readonly=False,
+        flow_override=relation.flow_override,
+        effective_flow=relation.effective_flow,
     )
 
 
@@ -146,6 +159,8 @@ def _projection(kind: DependencyKind, source: Service, target: Service) -> Depen
         path=None,
         notes=None,
         readonly=True,
+        flow_override=None,
+        effective_flow=kind.default_flow,
     )
 
 
@@ -199,15 +214,19 @@ def _kind_out(kind: DependencyKind, usage: dict[int, int]) -> KindOut:
         name=kind.name,
         builtin=kind.code is not None,
         usage=usage.get(kind.id, 0),
+        default_flow=kind.default_flow,
     )
 
 
-# 名稱去除頭尾空白後不可空白；唯一性由資料庫保證，衝突轉成 409
-def _save_kind(db: Session, kind: DependencyKind, name: str) -> KindOut:
-    name = name.strip()
+# 名稱去除頭尾空白後不可空白；唯一性由資料庫保證，衝突轉成 409。
+# 預設流向只在請求有帶時寫入（新物件的模型預設為無方向），更新省略即保留，跟隨此類型的關聯下次讀取即改變。
+def _save_kind(db: Session, kind: DependencyKind, body: KindIn) -> KindOut:
+    name = body.name.strip()
     if not name:
         raise AppError(422, "name_required", "請填寫類型名稱", field="name")
     kind.name = name
+    if "default_flow" in body.model_fields_set:
+        kind.default_flow = body.default_flow
     db.add(kind)
     try:
         db.commit()
@@ -226,17 +245,17 @@ def list_kinds(db: DbSession) -> list[KindOut]:
     return [_kind_out(k, usage) for k in kinds]
 
 
-# 自訂類型排在內建之後；行為固定為一般依賴
+# 自訂類型排在內建之後；圖的線型固定為一般依賴，預設流向可自訂（省略為無方向）
 @router.post("/dependency-kinds", response_model=KindOut, status_code=201)
 def create_kind(body: KindIn, db: DbSession) -> KindOut:
     last = db.scalar(select(func.max(DependencyKind.sort_order))) or 0
-    return _save_kind(db, DependencyKind(sort_order=last + 1), body.name)
+    return _save_kind(db, DependencyKind(sort_order=last + 1, default_flow="none"), body)
 
 
-# 內建類型也可改顯示名稱；行為依穩定代碼判斷，不受名稱影響
+# 內建類型也可改顯示名稱與預設流向；線型等行為依穩定代碼判斷，不受名稱影響
 @router.put("/dependency-kinds/{kind_id}", response_model=KindOut)
 def update_kind(kind_id: int, body: KindIn, db: DbSession) -> KindOut:
-    return _save_kind(db, get_or_404(db, DependencyKind, kind_id, "關聯類型"), body.name)
+    return _save_kind(db, get_or_404(db, DependencyKind, kind_id, "關聯類型"), body)
 
 
 # 內建類型不能刪除；仍有關聯使用時 409 並列出
@@ -261,7 +280,7 @@ def delete_kind(kind_id: int, db: DbSession) -> None:
 # ── 關聯 ──
 
 
-# 檢查並寫入一筆關聯；所有錯誤都在修改物件前拋出。
+# 檢查並寫入一筆關聯；所有錯誤都在修改物件前拋出。流向不參與去重，也不改變來源、目標與目標埠的歸屬。
 # 不能指向自己、不能手動建立共用網路、目標埠須屬於目標服務；
 # 「來源＋目標＋類型＋目標埠＋路徑」與其他關聯相同（空值視為相同，不比備註）時 409。
 def _save_relation(db: Session, relation: ServiceDependency, body: DependencyIn) -> DependencyOut:
@@ -315,7 +334,11 @@ def _save_relation(db: Session, relation: ServiceDependency, body: DependencyIn)
                 }
             ],
         )
-    for key, value in body.model_dump().items():
+    values = body.model_dump()
+    # 更新時省略覆寫＝保留原值；新增時省略則維持 None（跟隨類型）
+    if "flow_override" not in body.model_fields_set:
+        values.pop("flow_override")
+    for key, value in values.items():
         setattr(relation, key, value)
     db.add(relation)
     db.commit()

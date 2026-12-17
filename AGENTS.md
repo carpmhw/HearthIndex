@@ -1,6 +1,6 @@
 # AGENTS.md
 
-給在 HearthIndex 上工作的 coding agent 的專案說明。使用者層級的通用規範（繁體中文回覆與註解、不預先抽出單次使用的函式、只在邊界捕捉例外等）仍然適用，這裡只寫本專案特有的事。
+HearthIndex 的專案說明。流程、代碼規範、Playwright 版本與回覆語言依全域 `AGENTS.md`，這裡只寫本專案特有的事。
 
 ## 專案是什麼
 
@@ -36,7 +36,7 @@ UPGRADING.md           不相容升級的轉換規則與備份回退步驟
 
 ## 常用指令
 
-套件管理：後端用 **uv**，前端用 **pnpm（透過 corepack）**。不要改用 pip／npm，也不要產生其他鎖檔。
+套件管理：後端 **uv**，前端 **pnpm（透過 corepack）**，不改用 pip／npm。
 
 ```bash
 # 後端：在 backend/ 執行
@@ -101,7 +101,7 @@ docker compose up -d --build      # 預設埠 8470
 
 - **pytest**：fixtures 在 `tests/conftest.py`：`client`（已建管理員並登入）、`anon_client`、`app_settings`（暫存資料庫、關閉排程器）、`clock`（`FakeClock`，2026-12-04 10:00 台北）。每個測試獨立的暫存 SQLite。
 - 掃描相關測試把 `app_settings.scanner_fixture` 指向 JSON 檔；通知測試直接替換 `client.app.state.runtime.channel`。
-- **Playwright**：版本管理依全域 `AGENTS.md`；在 `frontend/` 執行 `corepack pnpm exec playwright install chromium` 安裝瀏覽器。
+- **Playwright**：在 `frontend/` 以 `corepack pnpm exec playwright install chromium` 安裝瀏覽器。
   - 單一 worker、依檔名順序執行，**後面的檔案依賴前面建立的資料**（01 建立管理員）。新測試用新的編號檔，並注意不要和前面的資料衝突（IP、MAC、名稱）。
   - 資料目錄是 `frontend/.e2e-data/`（每次執行清空），掃描與通知以該目錄的檔案模擬。
   - 前置資料可用 `helpers.apiPost()` 直接呼叫 API；選元素優先用角色與 `data-testid`。
@@ -110,11 +110,7 @@ docker compose up -d --build      # 預設埠 8470
 
 ## OpenSpec 流程
 
-功能變更走 OpenSpec，指令在專案根目錄執行。用 `openspec list --specs` 查詢現有能力。
-
-1. 在 `openspec/changes/<name>/` 建立 proposal、`specs/<capability>/spec.md`（delta）、design、tasks。
-2. 實作時逐項完成並勾選 tasks。封存前執行 `openspec validate <name> --strict`，將 `<name>` 換成變更名稱。
-3. 驗證通過後，把 delta 同步進 `openspec/specs/<capability>/spec.md`，再封存到 `openspec/changes/archive/YYYY-MM-DD-<name>/`。
+階段與授權依全域 `AGENTS.md`。指令在專案根目錄執行：`openspec list --specs` 查詢現有能力，封存前須通過 `openspec validate <name> --strict`。
 
 > 目前 `.gitignore` 排除了 `openspec/` 與 `docs/`，規格與封存只存在本機；要進版本控制的使用者文件放 `guide/`，不要放 `docs/`。
 

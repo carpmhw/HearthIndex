@@ -23,12 +23,13 @@ services:
     restart: unless-stopped
     healthcheck:
       # 綁定特定 IP 時 127.0.0.1 連不到，因此依 HEARTHINDEX_HOST 決定檢查位址。
+      # 用映像內的 BusyBox wget 取代每次啟動 Python，降低閒置成本；/api/health 仍會檢查 SQLite。
+      # $$ 讓變數留給容器內的 shell 展開；-Y off 不走代理，-T 3 為請求逾時，非 200 回應會以非零碼結束。
       test:
-        - CMD
-        - python
-        - -c
-        - "import os, urllib.request; h = os.environ['HEARTHINDEX_HOST']; h = '127.0.0.1' if h == '0.0.0.0' else h; urllib.request.urlopen(f'http://{h}:{os.environ[\"HEARTHINDEX_PORT\"]}/api/health', timeout=3)"
-      interval: 30s
+        - CMD-SHELL
+        - 'h="$${HEARTHINDEX_HOST}"; [ "$$h" = 0.0.0.0 ] && h=127.0.0.1; exec busybox wget -Y off -q -T 3 -O /dev/null "http://$$h:$${HEARTHINDEX_PORT}/api/health"'
+      # 60 秒間隔：連續三次失敗才判為 unhealthy，故障偵測最長約需三分鐘。
+      interval: 60s
       timeout: 5s
       retries: 3
 

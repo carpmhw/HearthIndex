@@ -18,8 +18,9 @@ RUN python /build_oui.py /oui.tsv
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /bin/uv
 # 掃描工具；以檔案能力（cap_net_raw）讓非 root 服務使用者也能送 ARP 封包，不需要特權容器。
+# busybox 只供 Compose 健康檢查呼叫 `busybox wget`，避免每次探測都啟動 Python；不建立全域指令連結。
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends arp-scan nmap libcap2-bin \
+    && apt-get install -y --no-install-recommends arp-scan nmap libcap2-bin busybox \
     && setcap cap_net_raw+eip /usr/sbin/arp-scan \
     && setcap cap_net_raw+eip /usr/bin/nmap \
     && apt-get purge -y libcap2-bin \

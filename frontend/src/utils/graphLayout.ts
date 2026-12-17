@@ -1,11 +1,13 @@
 import dagre from '@dagrejs/dagre'
 import type { DeviceIconKey } from './deviceIcons'
+import type { Arrows, Flow } from './serviceFlow'
 
 export type GraphNodeIn = { id: string; kind: string; label: string; sublabel?: string | null; link: string; icon?: DeviceIconKey | null }
 // kind：flow 為依序經過的轉送；deployment 為 Tunnel 部署在哪台主機（Connector），畫成虛線、不算轉送；
 // proxy、publish、shared_network、gateway、scrape、dependency 為服務層關係，各有線型與圖例。
 // id 由後端提供（服務關聯為關聯 id），同一對節點可以有多條連線。
-export type GraphEdgeIn = { id?: string; source: string; target: string; label?: string | null; kind?: string }
+// flow 是依賴圖的有效資料流向（相對原 source→target）；arrows 由 presentEdges 依檢視模式產生，省略為終點箭頭。
+export type GraphEdgeIn = { id?: string; source: string; target: string; label?: string | null; kind?: string; flow?: Flow | null; arrows?: Arrows }
 
 export type LaidOutNode = {
   id: string
@@ -15,7 +17,7 @@ export type LaidOutNode = {
 }
 
 // offset：同方向平行邊的垂直偏移（px），0 表示不需偏移
-export type LaidOutEdge = { id: string; source: string; target: string; label?: string; deployment: boolean; semantic: string; offset: number }
+export type LaidOutEdge = { id: string; source: string; target: string; label?: string; deployment: boolean; semantic: string; offset: number; arrows: Arrows }
 
 // 平行邊之間的間距，讓多筆關聯的線與標籤不重疊
 export const PARALLEL_GAP = 28
@@ -49,7 +51,9 @@ export function layoutGraph(nodes: GraphNodeIn[], edges: GraphEdgeIn[]): { nodes
       const siblings = edges.filter((o) => o.source === e.source && o.target === e.target)
       const offset = siblings.length > 1 ? (siblings.indexOf(e) - (siblings.length - 1) / 2) * PARALLEL_GAP : 0
       const kind = e.kind ?? 'flow'
-      return { id: e.id ?? `${e.source}->${e.target}`, source: e.source, target: e.target, label: e.label ?? undefined, deployment: kind === 'deployment', semantic: kind, offset }
+      // Connector 部署不是轉送，一律不畫箭頭
+      const arrows = kind === 'deployment' ? 'none' : (e.arrows ?? 'end')
+      return { id: e.id ?? `${e.source}->${e.target}`, source: e.source, target: e.target, label: e.label ?? undefined, deployment: kind === 'deployment', semantic: kind, offset, arrows }
     }),
   }
 }

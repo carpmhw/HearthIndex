@@ -1662,6 +1662,8 @@ export interface components {
             path?: string | null;
             /** Notes */
             notes?: string | null;
+            /** Flow Override */
+            flow_override?: ("forward" | "reverse" | "both" | "none") | null;
         };
         /** DependencyOut */
         DependencyOut: {
@@ -1677,6 +1679,13 @@ export interface components {
             notes: string | null;
             /** Readonly */
             readonly: boolean;
+            /** Flow Override */
+            flow_override: ("forward" | "reverse" | "both" | "none") | null;
+            /**
+             * Effective Flow
+             * @enum {string}
+             */
+            effective_flow: "forward" | "reverse" | "both" | "none";
         };
         /** DeviceChild */
         DeviceChild: {
@@ -2244,6 +2253,8 @@ export interface components {
              * @enum {string}
              */
             kind: "flow" | "deployment" | "proxy" | "publish" | "shared_network" | "gateway" | "scrape" | "dependency";
+            /** Flow */
+            flow?: ("forward" | "reverse" | "both" | "none") | null;
         };
         /** GraphNode */
         GraphNode: {
@@ -2594,6 +2605,12 @@ export interface components {
         KindIn: {
             /** Name */
             name: string;
+            /**
+             * Default Flow
+             * @default none
+             * @enum {string}
+             */
+            default_flow: "forward" | "reverse" | "both" | "none";
         };
         /** KindOut */
         KindOut: {
@@ -2607,6 +2624,11 @@ export interface components {
             builtin: boolean;
             /** Usage */
             usage: number;
+            /**
+             * Default Flow
+             * @enum {string}
+             */
+            default_flow: "forward" | "reverse" | "both" | "none";
         };
         /** KindRef */
         KindRef: {
@@ -2616,6 +2638,11 @@ export interface components {
             code: string | null;
             /** Name */
             name: string;
+            /**
+             * Default Flow
+             * @enum {string}
+             */
+            default_flow: "forward" | "reverse" | "both" | "none";
         };
         /** LocationIn */
         LocationIn: {

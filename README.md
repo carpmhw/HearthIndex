@@ -39,7 +39,7 @@ HearthIndex 取代原本分散在好幾個分頁的 Excel：設備、網卡與 M
 - 服務、Nginx 站台（多條 Location）、Cloudflare Tunnel（多台 Connector）紀錄，可貼上設定內容並保留每次修改的版本
 - 存取網址集中管理內網與外網入口，同一網址可有多條路徑（Split DNS），服務的對外範圍由路徑推導
 - 從存取網址一路追到實體主機：網址 → Tunnel → Nginx → Location → 服務 → VM → Proxmox
-- 自動產生的關聯圖：主機架構、存取路徑、服務依賴、供電、網段配置、實體接線；存取路徑可沿代理轉發追到下游服務，線型區分轉發、入站發布、監控採集、一般依賴、共用網路與出站閘道；可在瀏覽器內匯出 PNG／SVG，分享前可遮蔽 IP、網域與 MAC（見 [guide/graphs.md](guide/graphs.md)）
+- 自動產生的關聯圖：主機架構、存取路徑、服務依賴、供電、網段配置、實體接線；存取路徑可沿代理轉發追到下游服務，線型區分轉發、入站發布、監控採集、一般依賴、共用網路與出站閘道；服務依賴圖可切換成依資料流向排列；可在瀏覽器內匯出 PNG／SVG，分享前可遮蔽 IP、網域與 MAC（見 [guide/graphs.md](guide/graphs.md)）
 
 **資料進出**
 - 匯入既有 Excel（先預覽、標示衝突，確認後才寫入）
@@ -100,6 +100,8 @@ Telegram 憑證只從環境變數讀取，不會寫入資料庫，也不會出�
 - **只能掃到同一個區網**：其他網段、遠端網路與 VPS 都掃不到，VPS 的在線狀態會顯示「未知」。
 - **需要 `network_mode: host` 與 `NET_RAW`**：`docker-compose.yml` 已設定好，不使用 privileged；容器以非 root 使用者執行。
 - **固定單一 worker**：掃描、每日到期檢查與通知發送都在應用程式內排程，映像已固定 `--workers 1`。
+- **健康檢查每 60 秒一次**：Compose 以映像內的 BusyBox `wget` 查詢 `/api/health`（會一併確認 SQLite 可用），依 `HEARTHINDEX_HOST`／`HEARTHINDEX_PORT` 決定位址，不經過 HTTP 代理。單次請求逾時 3 秒、整次上限 5 秒，連續失敗 3 次才標為 `unhealthy`，因此故障約需 3 分鐘（另加探測耗時）才會反映；啟動後也要等第一次探測（約 60 秒）才會顯示 `healthy`。健康狀態只是標記，不會自動重啟容器。
+- **健康檢查需要新映像**：探測依賴映像內的 BusyBox，更新時映像與 `docker-compose.yml` 要一起換，執行 `docker compose up -d --build` 重建容器；只換 Compose 而沿用舊映像會一直顯示 `unhealthy`。
 - **資料目錄必須能被 uid 10001 寫入**：容器以使用者 `hearth`（uid 10001）執行。`docker-compose.yml` 的具名 volume `hearthindex-data` 會自動沿用正確的擁有者，不需設定。若改成 bind mount 主機資料夾（例如 `./data:/data`，或在 Portainer stack 指定主機路徑），要先把資料夾交給 uid 10001，否則容器會啟動失敗並顯示「資料目錄 /data 無法寫入」：
 
   ```bash

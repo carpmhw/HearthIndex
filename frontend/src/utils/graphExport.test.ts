@@ -9,10 +9,12 @@ import {
   renderZonesSvg,
   selectScope,
   selectZones,
+  edgeGeometry,
   type SvgOptions,
   type ThemeColors,
 } from './graphExport'
-import { NODE_HEIGHT, NODE_WIDTH, layoutGraph } from './graphLayout'
+import { NODE_HEIGHT, NODE_WIDTH, layoutGraph, type GraphEdgeIn } from './graphLayout'
+import { presentEdges } from './serviceFlow'
 
 const nodes = [
   { id: 'url:1', kind: 'url', label: 'https://git.example.com/', link: '/access/1' },
@@ -201,5 +203,78 @@ describe('PNG 尺寸與檔名', () => {
 
   it('檔名含 HearthIndex、圖名、日期與副檔名', () => {
     expect(exportFileName('存取路徑', '2026-12-13', 'svg')).toBe('HearthIndex-存取路徑-2026-12-13.svg')
+  })
+})
+
+describe('服務依賴圖的資料流向匯出', () => {
+  const service = (id: string) => ({ id, kind: 'service', label: id, link: `/services/${id}` })
+  const flowNodes = [service('Alloy'), service('Exporter'), service('Prometheus'), service('A'), service('B')]
+  const flowEdges: GraphEdgeIn[] = [
+    { id: 'dep:1', source: 'Alloy', target: 'Exporter', label: '監控採集', kind: 'scrape', flow: 'reverse' },
+    { id: 'dep:2', source: 'Alloy', target: 'Prometheus', label: '資料寫入', kind: 'dependency', flow: 'forward' },
+    { id: 'dep:3', source: 'A', target: 'B', label: 'API 呼叫', kind: 'dependency', flow: 'both' },
+    { id: 'dep:4', source: 'A', target: 'B', label: '其他', kind: 'dependency', flow: 'none' },
+  ]
+
+  // 依連線 id 找出匯出的 <path> 元素（以畫面相同的幾何計算路徑字串比對）
+  function pathOf(svg: string, laid: ReturnType<typeof layoutGraph>, id: string) {
+    const byId = new Map(laid.nodes.map((n) => [n.id, n]))
+    const edge = laid.edges.find((e) => e.id === id)!
+    const d = edgeGeometry(edge, byId).path
+    const match = svg.match(new RegExp(`<path d="${d.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"[^>]*/>`))
+    expect(match, id).not.toBeNull()
+    return { tag: match![0], edge, byId }
+  }
+
+  it('資料流向模式：反向箭頭從 Exporter 指向 Alloy，雙向畫兩端、無方向不畫', () => {
+    const laid = layoutGraph(flowNodes, presentEdges(flowEdges, 'flow'))
+    const { svg } = renderGraphSvg(selectScope(laid, 'full', null, null), options())
+    const scrape = pathOf(svg, laid, 'dep:1')
+    // 路徑起點在 Exporter 右側、終點在 Alloy 左側，終點有箭頭
+    const exporter = scrape.byId.get('Exporter')!.position
+    const alloy = scrape.byId.get('Alloy')!.position
+    expect(scrape.tag.startsWith(`<path d="M ${exporter.x + NODE_WIDTH},${exporter.y + NODE_HEIGHT / 2}`)).toBe(true)
+    expect(scrape.tag).toContain(` ${alloy.x},${alloy.y + NODE_HEIGHT / 2}"`)
+    expect(scrape.tag).toContain('marker-end=')
+    expect(scrape.tag).not.toContain('marker-start=')
+    const both = pathOf(svg, laid, 'dep:3').tag
+    expect(both).toContain('marker-start=')
+    expect(both).toContain('marker-end=')
+    const none = pathOf(svg, laid, 'dep:4').tag
+    expect(none).not.toContain('marker-')
+  })
+
+  it('依賴模式：兩條都由 Alloy 指出，只有終點箭頭', () => {
+    const laid = layoutGraph(flowNodes, presentEdges(flowEdges, 'dependency'))
+    const { svg } = renderGraphSvg(selectScope(laid, 'full', null, null), options())
+    for (const id of ['dep:1', 'dep:2']) {
+      const { tag, byId } = pathOf(svg, laid, id)
+      const alloy = byId.get('Alloy')!.position
+      expect(tag.startsWith(`<path d="M ${alloy.x + NODE_WIDTH},${alloy.y + NODE_HEIGHT / 2}`)).toBe(true)
+      expect(tag).toContain('marker-end=')
+      expect(tag).not.toContain('marker-start=')
+    }
+  })
+
+  it('圖例列出目前模式的箭頭意義，關閉圖例時不輸出', () => {
+    const laid = layoutGraph(flowNodes, presentEdges(flowEdges, 'flow'))
+    const arrowLegend = [
+      { arrows: 'end' as const, label: '資料流向' },
+      { arrows: 'both' as const, label: '雙向' },
+      { arrows: 'none' as const, label: '無方向' },
+    ]
+    const { svg } = renderGraphSvg(selectScope(laid, 'full', null, null), options({ arrowLegend }))
+    for (const label of ['資料流向', '雙向', '無方向']) expect(svg).toContain(`>${label}</text>`)
+    const { svg: hidden } = renderGraphSvg(selectScope(laid, 'full', null, null), options({ arrowLegend, legend: false }))
+    expect(hidden).not.toContain('>無方向</text>')
+  })
+
+  it('聚焦匯出保留雙向與無方向，遮蔽不外洩', () => {
+    const nodes = [service('A'), { id: 'B', kind: 'service', label: 'B', sublabel: '192.168.50.21', link: '/b' }]
+    const laid = layoutGraph(nodes, presentEdges(flowEdges.slice(2), 'flow'))
+    const { svg } = renderGraphSvg(selectScope(laid, 'focus', null, 'A'), options({ mask: true }))
+    expect(svg).not.toContain('192.168.50.21')
+    expect(pathOf(svg, laid, 'dep:3').tag).toContain('marker-start=')
+    expect(pathOf(svg, laid, 'dep:4').tag).not.toContain('marker-')
   })
 })

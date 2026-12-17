@@ -61,6 +61,7 @@ def test_builtin_kinds_listed_with_stable_codes(client):
         "name": "代理轉發",
         "builtin": True,
         "usage": 0,
+        "default_flow": "forward",
     }
     assert [k["code"] for k in kinds][-1] == "other"
     exported = client.get("/api/export/json").json()["tables"]["dependency_kinds"]
@@ -276,3 +277,129 @@ def test_relations_do_not_change_access_network_or_ports(client, world):
             assert after[service_id][field] == service[field], (service["name"], field)
     assert client.get("/api/access-endpoints").json() == []
     assert client.get("/api/services", params={"scope": "unset"}).json().__len__() == len(before)
+
+
+# ── 資料流向 ──
+
+
+def _flows(client, service):
+    """回傳服務兩端清單中各關聯的 (id, flow_override, effective_flow)。"""
+    detail = client.get(f"/api/services/{service['id']}").json()
+    return [(r["id"], r["flow_override"], r["effective_flow"]) for r in detail["uses"]], [
+        (r["id"], r["flow_override"], r["effective_flow"]) for r in detail["used_by"]
+    ]
+
+
+def _put_relation(client, relation, **changes):
+    body = {
+        "source_service_id": relation["source"]["id"],
+        "target_service_id": relation["target"]["id"],
+        "kind_id": relation["kind"]["id"],
+        "target_port_id": relation["target_port"]["id"] if relation["target_port"] else None,
+        "path": relation["path"],
+        "notes": relation["notes"],
+        **changes,
+    }
+    return client.put(f"/api/service-dependencies/{relation['id']}", json=body)
+
+
+def test_kind_default_flow_create_update_and_validation(client):
+    created = client.post("/api/dependency-kinds", json={"name": "檔案同步"})
+    assert created.json()["default_flow"] == "none"
+    kind = created.json()
+    for flow in ("forward", "reverse", "both", "none"):
+        response = client.put(
+            f"/api/dependency-kinds/{kind['id']}", json={"name": "檔案同步", "default_flow": flow}
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["default_flow"] == flow
+    # 省略預設值時保留原值，只改名稱
+    client.put(
+        f"/api/dependency-kinds/{kind['id']}", json={"name": "檔案同步", "default_flow": "both"}
+    )
+    renamed = client.put(f"/api/dependency-kinds/{kind['id']}", json={"name": "雙向同步"})
+    assert renamed.json()["default_flow"] == "both"
+    for bad in ("sideways", None):
+        response = client.put(
+            f"/api/dependency-kinds/{kind['id']}", json={"name": "x", "default_flow": bad}
+        )
+        assert response.status_code == 422
+    assert (
+        client.post("/api/dependency-kinds", json={"name": "y", "default_flow": "up"}).status_code
+        == 422
+    )
+    custom = client.post("/api/dependency-kinds", json={"name": "推送", "default_flow": "forward"})
+    assert custom.json()["default_flow"] == "forward"
+
+
+def test_builtin_kind_default_flow_editable(client):
+    scrape = _kind(client, "metrics_scrape")
+    assert scrape["default_flow"] == "reverse"
+    response = client.put(
+        f"/api/dependency-kinds/{scrape['id']}",
+        json={"name": scrape["name"], "default_flow": "both"},
+    )
+    assert response.status_code == 200
+    assert _kind(client, "metrics_scrape")["default_flow"] == "both"
+    assert _kind(client, "data_write")["default_flow"] == "forward"
+
+
+def test_relation_flow_override_inherit_and_restore(client, world):
+    scrape = _kind(client, "metrics_scrape")
+    inheriting = _relate(client, world["prometheus"], world["cadvisor_mint"], scrape).json()
+    assert (inheriting["flow_override"], inheriting["effective_flow"]) == (None, "reverse")
+    # 明確指定與目前預設相同的值也要保存
+    pinned = _relate(
+        client, world["prometheus"], world["cadvisor_pve"], scrape, flow_override="reverse"
+    ).json()
+    assert (pinned["flow_override"], pinned["effective_flow"]) == ("reverse", "reverse")
+
+    client.put(
+        f"/api/dependency-kinds/{scrape['id']}",
+        json={"name": scrape["name"], "default_flow": "both"},
+    )
+    uses, _ = _flows(client, world["prometheus"])
+    assert uses == [
+        (inheriting["id"], None, "both"),
+        (pinned["id"], "reverse", "reverse"),
+    ]
+    # 更新省略覆寫時保留原值
+    kept = _put_relation(client, pinned, notes="15s")
+    assert (kept.json()["flow_override"], kept.json()["effective_flow"]) == ("reverse", "reverse")
+    # 明傳 null 恢復繼承
+    restored = _put_relation(client, pinned, flow_override=None)
+    assert (restored.json()["flow_override"], restored.json()["effective_flow"]) == (None, "both")
+    # 四種方向都可覆寫，非法值 422
+    for flow in ("forward", "reverse", "both", "none"):
+        response = _put_relation(client, inheriting, flow_override=flow)
+        assert response.json()["effective_flow"] == flow
+    bad = _put_relation(client, inheriting, flow_override="up")
+    assert bad.status_code == 422
+    assert (
+        _relate(
+            client, world["cadvisor_mint"], world["prometheus"], scrape, flow_override="x"
+        ).status_code
+        == 422
+    )
+
+
+def test_changing_kind_follows_new_default_unless_overridden(client, world):
+    api = _kind(client, "api")
+    write = _kind(client, "data_write")
+    inheriting = _relate(client, world["prometheus"], world["cadvisor_mint"], api).json()
+    pinned = _relate(
+        client, world["prometheus"], world["cadvisor_pve"], api, flow_override="none"
+    ).json()
+    changed = _put_relation(client, inheriting, kind_id=write["id"]).json()
+    assert (changed["flow_override"], changed["effective_flow"]) == (None, "forward")
+    kept = _put_relation(client, pinned, kind_id=write["id"]).json()
+    assert (kept["flow_override"], kept["effective_flow"]) == ("none", "none")
+
+
+def test_flow_does_not_affect_duplicate_check(client, world):
+    api = _kind(client, "api")
+    assert _relate(client, world["prometheus"], world["cadvisor_mint"], api).status_code == 201
+    again = _relate(
+        client, world["prometheus"], world["cadvisor_mint"], api, flow_override="reverse"
+    )
+    assert again.status_code == 409
