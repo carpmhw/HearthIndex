@@ -100,6 +100,8 @@ Telegram 憑證只從環境變數讀取，不會寫入資料庫，也不會出�
 - **只能掃到同一個區網**：其他網段、遠端網路與 VPS 都掃不到，VPS 的在線狀態會顯示「未知」。
 - **需要 `network_mode: host` 與 `NET_RAW`**：`docker-compose.yml` 已設定好，不使用 privileged；容器以非 root 使用者執行。
 - **固定單一 worker**：掃描、每日到期檢查與通知發送都在應用程式內排程，映像已固定 `--workers 1`。
+- **健康檢查每 60 秒一次**：Compose 以映像內的 BusyBox `wget` 查詢 `/api/health`（會一併確認 SQLite 可用），依 `HEARTHINDEX_HOST`／`HEARTHINDEX_PORT` 決定位址，不經過 HTTP 代理。單次請求逾時 3 秒、整次上限 5 秒，連續失敗 3 次才標為 `unhealthy`，因此故障約需 3 分鐘（另加探測耗時）才會反映；啟動後也要等第一次探測（約 60 秒）才會顯示 `healthy`。健康狀態只是標記，不會自動重啟容器。
+- **健康檢查需要新映像**：探測依賴映像內的 BusyBox，更新時映像與 `docker-compose.yml` 要一起換，執行 `docker compose up -d --build` 重建容器；只換 Compose 而沿用舊映像會一直顯示 `unhealthy`。
 - **資料目錄必須能被 uid 10001 寫入**：容器以使用者 `hearth`（uid 10001）執行。`docker-compose.yml` 的具名 volume `hearthindex-data` 會自動沿用正確的擁有者，不需設定。若改成 bind mount 主機資料夾（例如 `./data:/data`，或在 Portainer stack 指定主機路徑），要先把資料夾交給 uid 10001，否則容器會啟動失敗並顯示「資料目錄 /data 無法寫入」：
 
   ```bash
