@@ -16,6 +16,7 @@ import {
   type ZoneGroup,
 } from '../utils/graphExport'
 import { layoutGraph, type GraphEdgeIn, type GraphNodeIn } from '../utils/graphLayout'
+import type { Arrows } from '../utils/serviceFlow'
 
 // 匯出圖片：在本機把目前的圖（已套用篩選）產生為 PNG 或獨立 SVG 並下載，不上傳資料、不改變目前檢視。
 // 節點圖傳 nodes／edges；網段配置傳 zones。viewport 為 null 表示沒有畫布（手機清單），停用視野與聚焦。
@@ -29,6 +30,8 @@ const props = defineProps<{
   viewport: () => Viewport | null
   focus: string | null
   kindLabels: Record<string, string>
+  // 服務依賴圖目前模式的箭頭圖例；edges 已是該模式的展示用連線
+  arrowLegend?: { arrows: Arrows; label: string }[]
 }>()
 const show = defineModel<boolean>('show', { required: true })
 
@@ -167,6 +170,7 @@ async function exportImage() {
     kindLabels: props.kindLabels,
     iconSvg,
     mask: s.mask,
+    arrowLegend: props.arrowLegend,
   }
   const result = isZones.value
     ? renderZonesSvg(selectZones(props.zones!, s.scope === 'viewport' && props.visibleZones ? props.visibleZones() : null), opts)

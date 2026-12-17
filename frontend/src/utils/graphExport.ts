@@ -1,4 +1,5 @@
 import { NODE_HEIGHT, NODE_WIDTH, type LaidOutEdge, type LaidOutNode } from './graphLayout'
+import type { Arrows } from './serviceFlow'
 
 // 關聯圖匯出：在本機把目前的圖資料（已套用篩選）轉成獨立 SVG，PNG 再由同一份 SVG 繪製，兩種格式內容一致。
 // 這裡只做計算與字串生成，不碰 DOM；圖示 SVG、主題顏色與 PNG 轉換由呼叫端（瀏覽器）提供。
@@ -147,6 +148,8 @@ export type SvgOptions = {
   // 設備圖示的 SVG 內容（不含外層 <svg>）；沒有時只畫文字
   iconSvg: (icon: string) => string | null
   mask: boolean
+  // 服務依賴圖的箭頭圖例（說明目前模式下箭頭的意義）；其他圖不需要
+  arrowLegend?: { arrows: Arrows; label: string }[]
 }
 
 export const SEMANTIC_LABELS: Record<string, string> = {
@@ -262,6 +265,14 @@ export function renderGraphSvg(source: ExportGraph, opts: SvgOptions): { svg: st
       const st = edgeStyle(s, c)
       return { swatch: `<line x1="0" y1="9" x2="28" y2="9" stroke="${st.stroke}" stroke-width="2"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}/>`, label: SEMANTIC_LABELS[s] ?? s }
     }),
+    // 箭頭示意直接畫三角形，不引用 marker，圖例與連線的箭頭定義互不影響
+    ...(opts.arrowLegend ?? []).map((a) => ({
+      swatch:
+        `<line x1="${a.arrows === 'both' ? 6 : 0}" y1="9" x2="${a.arrows === 'none' ? 28 : 22}" y2="9" stroke="${c.inkSoft}" stroke-width="2"/>` +
+        (a.arrows === 'none' ? '' : `<path d="M22,5 L28,9 L22,13 z" fill="${c.inkSoft}"/>`) +
+        (a.arrows === 'both' ? `<path d="M6,5 L0,9 L6,13 z" fill="${c.inkSoft}"/>` : ''),
+      label: a.label,
+    })),
   ]
   const contentWidth = Math.max(graph.bounds.width, 320)
   const { header, footer, rows } = frame(contentWidth, o, legend)
@@ -274,10 +285,12 @@ export function renderGraphSvg(source: ExportGraph, opts: SvgOptions): { svg: st
     .map((e) => {
       const st = edgeStyle(e.semantic, c)
       const g = edgeGeometry(e, byId)
+      // 箭頭與畫面相同：終點、兩端或不畫（部署線在排版時已設為不畫）；marker 以 auto-start-reverse 讓起點箭頭朝外
       let marker = ''
-      if (!e.deployment) {
+      if (e.arrows !== 'none') {
         if (!markers.has(st.stroke)) markers.set(st.stroke, `m${markers.size}`)
-        marker = ` marker-end="url(#${markers.get(st.stroke)})"`
+        const ref = `url(#${markers.get(st.stroke)})`
+        marker = `${e.arrows === 'both' ? ` marker-start="${ref}"` : ''} marker-end="${ref}"`
       }
       let out = `<path d="${g.path}" fill="none" stroke="${st.stroke}" stroke-width="${st.width}"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}${st.dash === '1 4' ? ' stroke-linecap="round"' : ''}${marker}/>`
       if (e.label) {

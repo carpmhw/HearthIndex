@@ -418,6 +418,8 @@ class DependencyKind(Base):
     code: Mapped[str | None] = mapped_column(String(32), unique=True)
     name: Mapped[str] = mapped_column(String(64), unique=True)
     sort_order: Mapped[int] = mapped_column(default=0)
+    # 預設資料流向：forward（來源→目標）、reverse（目標→來源）、both、none；值由 API 驗證
+    default_flow: Mapped[str] = mapped_column(String(16), default="none", server_default="none")
 
 
 # 服務之間的有向使用關係（來源使用目標），例如 Prometheus 採集 cAdvisor、Gluetun 作為出站閘道。
@@ -435,11 +437,19 @@ class ServiceDependency(Base):
     )
     path: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
+    # 個別覆寫的資料流向；None＝跟隨類型預設（動態繼承），與預設相同的值也照存，避免日後被連動修改
+    flow_override: Mapped[str | None] = mapped_column(String(16))
 
     source: Mapped[Service] = relationship(foreign_keys=[source_service_id])
     target: Mapped[Service] = relationship(foreign_keys=[target_service_id])
     kind: Mapped[DependencyKind] = relationship()
     target_port: Mapped["ServicePort | None"] = relationship()
+
+    # 實際資料流向：覆寫優先，否則即時採用類型預設；不複製到關聯，類型改預設後下次讀取即生效。
+    # 服務明細、匯出對照與圖 API 都經由這裡，避免各處各寫一套判斷。
+    @property
+    def effective_flow(self) -> str:
+        return self.flow_override or self.kind.default_flow
 
 
 # 服務的一個連接埠或 Docker 映射：主機埠與容器埠至少一個；傳輸與應用協定預設「未指定」，不依號碼猜測。

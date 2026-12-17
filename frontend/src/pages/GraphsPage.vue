@@ -7,6 +7,7 @@ import GraphExportDialog from '../components/GraphExportDialog.vue'
 import GraphView from '../components/GraphView.vue'
 import { useIsMobile } from '../composables/useIsMobile'
 import { flattenGraph } from '../utils/graphTree'
+import { presentEdges, type Arrows, type DependencyMode } from '../utils/serviceFlow'
 
 type Kind = 'hosts' | 'exposure' | 'dependencies' | 'power' | 'zones' | 'wiring'
 
@@ -36,11 +37,19 @@ function visibleZones(): Set<string> {
 }
 // 聚焦的節點；換圖種時清除，切換顯示已淘汰時由 GraphView 判斷目標是否還在
 const focus = ref<string | null>(null)
+// 服務依賴圖的檢視模式；只改展示用連線，不重新載入資料，因此切換時聚焦與其他篩選照舊保留
+const dependencyMode = ref<DependencyMode>('dependency')
+const flowMode = computed(() => current.value.value === 'dependencies' && dependencyMode.value === 'flow')
+// 展示用連線：依賴圖依模式轉換，排版、畫面、手機清單、聚焦與匯出都用這一份；其他圖種沿用原資料
+const shownEdges = computed(() => {
+  if (!graph.value) return []
+  return current.value.value === 'dependencies' ? presentEdges(graph.value.edges, dependencyMode.value) : graph.value.edges
+})
 
 const KINDS: { value: Kind; label: string; hint: string }[] = [
   { value: 'hosts', label: '主機架構', hint: '實體主機 → VM／LXC → 服務' },
   { value: 'exposure', label: '存取路徑', hint: '存取網址 →（橘雲 Proxy）→ Tunnel → Nginx → Location → 服務 → 主機，內網與外網分開標示；虛線為 Tunnel 的 Connector 部署' },
-  { value: 'dependencies', label: '服務依賴', hint: '來源服務 → 被使用的服務，箭頭為登記的方向；同名服務以主機區分，共用網路由 Docker 設定帶入' },
+  { value: 'dependencies', label: '服務依賴', hint: '來源服務 → 被使用的服務，箭頭為登記的使用方向；切到「資料流向」改依資料走向排列。同名服務以主機區分，共用網路由 Docker 設定帶入' },
   { value: 'power', label: '供電', hint: 'UPS → 接在上面的設備' },
   { value: 'zones', label: '網段配置', hint: '各分區的 IP 使用量，點擊查看 IP 總覽' },
   { value: 'wiring', label: '實體接線', hint: '路由器 → 交換器／AP → 設備（含 Port）' },
@@ -71,6 +80,18 @@ const LEGEND: { semantic: string; label: string }[] = [
 const legend = computed(() =>
   current.value.value === 'exposure' ? [{ semantic: 'flow', label: '存取路徑' }, { semantic: 'deploy', label: 'Connector 部署' }, ...LEGEND] : current.value.value === 'dependencies' ? LEGEND : [],
 )
+// 箭頭意義隨模式不同，畫面與匯出圖例共用
+const arrowLegend = computed<{ arrows: Arrows; label: string }[]>(() => {
+  if (current.value.value !== 'dependencies') return []
+  if (dependencyMode.value === 'dependency') return [{ arrows: 'end', label: '箭頭：使用方 → 被使用方' }]
+  return [
+    { arrows: 'end', label: '箭頭：資料流向' },
+    { arrows: 'both', label: '雙向' },
+    { arrows: 'none', label: '無方向' },
+  ]
+})
+// 資料流向模式的清單以文字標示這一列相對上一層的流向
+const ARROW_TEXT: Record<Arrows, string> = { end: '流入', both: '雙向', none: '無方向' }
 watch(
   () => props.kind,
   () => (focus.value = null),
@@ -88,7 +109,7 @@ const KIND_LABELS: Record<string, string> = {
   address: '位址',
 }
 // 階層清單：依連線方向展開，共用下游與環以參照列出（見 utils/graphTree）
-const treeRows = computed(() => (graph.value ? flattenGraph(graph.value.nodes, graph.value.edges) : []))
+const treeRows = computed(() => (graph.value ? flattenGraph(graph.value.nodes, shownEdges.value) : []))
 
 // 網段配置圖以長條呈現：依網段分組，解析節點的「已配置 / 總數」。
 const zoneGroups = computed(() => {
@@ -115,12 +136,19 @@ const zoneGroups = computed(() => {
         </NRadioGroup>
       </div>
       <NButton size="small" :disabled="!graph" @click="exporting = true">匯出圖片</NButton>
+      <NRadioGroup v-if="current.value === 'dependencies'" v-model:value="dependencyMode" size="small" aria-label="檢視模式" data-testid="dependency-mode">
+        <NRadioButton value="dependency" label="服務依賴" />
+        <NRadioButton value="flow" label="資料流向" />
+      </NRadioGroup>
       <label v-if="current.value === 'exposure'" class="toggle"><NSwitch v-model:value="includeDependencies" size="small" aria-label="顯示服務依賴" />顯示服務依賴</label>
       <label v-if="current.value !== 'zones' && current.value !== 'dependencies'" class="toggle"><NSwitch v-model:value="includeRetired" size="small" aria-label="顯示已淘汰／已轉出" />顯示已淘汰／已轉出</label>
     </div>
-    <p class="muted">{{ current.hint }}。由現有資料自動產生，點節點可前往詳細頁。</p>
+    <p class="muted">{{ flowMode ? '依登記的資料流向排列：箭頭為資料走向，雙箭頭為雙向，無箭頭為無方向；只呈現登記內容，不偵測實際流量' : current.hint }}。由現有資料自動產生，點節點可前往詳細頁。</p>
     <ul v-if="legend.length" class="legend" aria-label="圖例" data-testid="graph-legend">
       <li v-for="item in legend" :key="item.semantic"><span class="swatch" :class="`swatch-${item.semantic}`" aria-hidden="true" />{{ item.label }}</li>
+      <li v-for="item in arrowLegend" :key="item.arrows" data-testid="arrow-legend">
+        <span class="arrow-swatch" aria-hidden="true">{{ item.arrows === 'end' ? '⟶' : item.arrows === 'both' ? '⟷' : '—' }}</span>{{ item.label }}
+      </li>
     </ul>
 
     <NSkeleton v-if="!graph" height="420px" />
@@ -149,6 +177,7 @@ const zoneGroups = computed(() => {
       <p v-if="graph.nodes.length === 0" class="panel muted">目前沒有可畫出的關聯。</p>
       <ul v-else-if="isMobile && display === 'list'" class="panel tree" data-testid="graph-list" aria-label="階層清單">
         <li v-for="row in treeRows" :key="row.key" :data-depth="row.depth" :style="{ paddingLeft: `${row.depth * 16}px` }">
+          <span v-if="flowMode && row.arrows" class="flow-tag" data-testid="row-flow">{{ ARROW_TEXT[row.arrows] }}</span>
           <span v-if="row.edgeLabel" class="edge-label">{{ row.edgeLabel }}</span>
           <span v-else-if="row.depth" class="edge-label" aria-hidden="true" />
           <span class="kind">{{ KIND_LABELS[row.node.kind] ?? row.node.kind }}</span>
@@ -157,7 +186,8 @@ const zoneGroups = computed(() => {
           <span v-if="row.isRef" class="muted small">（見上方）</span>
         </li>
       </ul>
-      <GraphView v-else ref="graphView" v-model:focus="focus" :nodes="graph.nodes" :edges="graph.edges" />
+      <!-- 換模式時以 key 重建畫布，讓重新排版後回到可讀視野；聚焦由本頁持有，不受重建影響 -->
+      <GraphView v-else :key="flowMode ? 'flow' : 'default'" ref="graphView" v-model:focus="focus" :nodes="graph.nodes" :edges="shownEdges" :flow-mode="flowMode" />
       <section v-if="graph.unwired.length" class="panel" aria-labelledby="unwired-title">
         <h2 id="unwired-title" class="section-title">未接線紀錄</h2>
         <p class="muted small">這些設備有網卡，但還沒填「連接到」。</p>
@@ -169,9 +199,10 @@ const zoneGroups = computed(() => {
     <GraphExportDialog
       v-if="graph"
       v-model:show="exporting"
-      :graph-name="current.label"
+      :graph-name="flowMode ? `${current.label}・資料流向` : current.label"
       :nodes="current.value === 'zones' ? undefined : graph.nodes"
-      :edges="current.value === 'zones' ? undefined : graph.edges"
+      :edges="current.value === 'zones' ? undefined : shownEdges"
+      :arrow-legend="arrowLegend"
       :zones="current.value === 'zones' ? zoneGroups.map(([network, zones]) => ({ network, zones: zones.map((z) => ({ key: z.link, label: z.label, used: z.used, total: z.total })) })) : undefined"
       :visible-zones="visibleZones"
       :viewport="currentViewport"
@@ -232,6 +263,23 @@ const zoneGroups = computed(() => {
 
 .swatch-gateway {
   border-top: 2px dashed var(--orange);
+}
+
+/* 箭頭圖例以字元示意，顏色與一般連線相同 */
+.arrow-swatch {
+  width: 28px;
+  text-align: center;
+  color: var(--ink-soft);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.tree .flow-tag {
+  font-size: var(--text-aux);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
 }
 
 .display-toggle {

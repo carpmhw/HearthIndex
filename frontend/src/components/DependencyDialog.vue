@@ -3,12 +3,14 @@ import { NButton, NForm, NFormItem, NInput, NModal, NRadioButton, NRadioGroup, N
 import { computed, ref, watch } from 'vue'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import { portLabel } from '../utils/format'
+import { FLOW_LABELS, FLOW_OPTIONS, flowSentence, type Flow } from '../utils/serviceFlow'
 
 type Service = Schemas['ServiceOut']
 type Relation = Schemas['DependencyOut']
 
 // 新增或編輯一筆服務關聯。從服務頁開啟，方向分「本服務使用…」與「…使用本服務」，
 // 送出時換算成來源與目標。共用網路由 Docker 設定帶入，不在選項中。
+// 資料流向預設跟隨類型（送 null），也可個別指定；預覽一律以原依賴的來源與目標描述，從被使用方開啟也不翻轉。
 const props = defineProps<{ service: Service; relation: Relation | null }>()
 const show = defineModel<boolean>('show', { required: true })
 const emit = defineEmits<{ saved: [] }>()
@@ -21,6 +23,8 @@ const state = ref({
   target_port_id: null as number | null,
   path: '',
   notes: '',
+  // inherit＝跟隨類型預設；NSelect 不能以 null 當選項值，送出時再換成 null
+  flow: 'inherit' as Flow | 'inherit',
   error: null as { field: string | null; message: string } | null,
 })
 const services = ref<Service[]>([])
@@ -38,6 +42,7 @@ watch(show, async (open) => {
     target_port_id: r?.target_port?.id ?? null,
     path: r?.path ?? '',
     notes: r?.notes ?? '',
+    flow: r?.flow_override ?? 'inherit',
     error: null,
   }
   const [s, k] = await Promise.all([unwrap(api.GET('/api/services')), unwrap(api.GET('/api/dependency-kinds'))])
@@ -60,6 +65,21 @@ watch(targetId, () => {
 const otherOptions = computed(() => services.value.filter((s) => s.id !== props.service.id).map((s) => ({ label: `${s.name}（${s.host.name}）`, value: s.id })))
 const kindOptions = computed(() => kinds.value.filter((k) => k.code !== 'shared_network').map((k) => ({ label: k.name, value: k.id })))
 
+// 流向選項：跟隨類型時標出目前類型的預設方向
+const kindFlow = computed(() => kinds.value.find((k) => k.id === state.value.kind_id)?.default_flow ?? null)
+const flowOptions = computed(() => [
+  { label: kindFlow.value ? `跟隨類型預設（${FLOW_LABELS[kindFlow.value]}）` : '跟隨類型預設', value: 'inherit' },
+  ...FLOW_OPTIONS,
+])
+// 以兩端名稱預覽實際流向；尚未選對方服務或類型時不顯示
+const flowPreview = computed(() => {
+  const flow = state.value.flow === 'inherit' ? kindFlow.value : state.value.flow
+  const other = services.value.find((s) => s.id === state.value.other_id)
+  if (!flow || !other) return null
+  const uses = state.value.direction === 'uses'
+  return flowSentence(flow, uses ? props.service.name : other.name, uses ? other.name : props.service.name)
+})
+
 function feedback(field: string) {
   return state.value.error?.field === field ? state.value.error.message : undefined
 }
@@ -76,6 +96,7 @@ async function save() {
     target_port_id: state.value.target_port_id,
     path: state.value.path.trim() || null,
     notes: state.value.notes.trim() || null,
+    flow_override: state.value.flow === 'inherit' ? null : state.value.flow,
   }
   try {
     if (props.relation?.id) {
@@ -112,6 +133,12 @@ async function save() {
         <NFormItem label="類型" :feedback="feedback('kind_id')" :validation-status="feedback('kind_id') ? 'error' : undefined">
           <NSelect v-model:value="state.kind_id" :options="kindOptions" filterable data-testid="dependency-kind" />
         </NFormItem>
+        <NFormItem label="資料流向" :feedback="feedback('flow_override')" :validation-status="feedback('flow_override') ? 'error' : undefined">
+          <div class="flow-field">
+            <NSelect v-model:value="state.flow" :options="flowOptions" data-testid="dependency-flow" />
+            <p v-if="flowPreview" class="muted flow-preview" data-testid="dependency-flow-preview">資料 {{ flowPreview }}</p>
+          </div>
+        </NFormItem>
         <NFormItem label="目標連接埠（選填）" :feedback="feedback('target_port_id')" :validation-status="feedback('target_port_id') ? 'error' : undefined">
           <NSelect v-model:value="state.target_port_id" :options="portOptions" :disabled="!portOptions.length" clearable data-testid="dependency-port" />
         </NFormItem>
@@ -133,6 +160,16 @@ async function save() {
 </template>
 
 <style scoped>
+.flow-field {
+  width: 100%;
+}
+
+.flow-preview {
+  margin: 4px 0 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .hint {
   margin: 0 0 12px;
   font-size: var(--text-sm);

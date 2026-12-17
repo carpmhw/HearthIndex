@@ -9,6 +9,7 @@ from app.db import get_db
 from app.icons import DeviceIcon
 from app.models import (
     AccessRoute,
+    DependencyKind,
     Device,
     DeviceType,
     Interface,
@@ -52,6 +53,8 @@ NodeKind = Literal[
     "proxy",
     "address",
 ]
+# 服務關聯的有效資料流向（相對於 source→target）；只在依賴圖帶出，其他圖為 None
+Flow = Literal["forward", "reverse", "both", "none"]
 CONNECTION_LABELS = {"wired": "有線", "2.4g": "2.4G", "5g": "5G", "6g": "6G"}
 
 
@@ -73,6 +76,8 @@ class GraphEdge(BaseModel):
     target: str
     label: str | None = None
     kind: EdgeKind = "flow"
+    # 依賴圖的資料流向；source／target 仍是原依賴方向，前端依模式產生展示用連線
+    flow: Flow | None = None
 
 
 class GraphOut(BaseModel):
@@ -137,6 +142,7 @@ class _Builder:
         return node.id
 
     # 加入連線；預設同一對節點只保留一條，帶 key（例如關聯 id）時以 key 去重，平行邊才不會互相覆蓋。
+    # flow 只有依賴圖會帶，不參與去重。
     def edge(
         self,
         source: str,
@@ -144,10 +150,12 @@ class _Builder:
         label: str | None = None,
         kind: EdgeKind = "flow",
         key: str | None = None,
+        flow: Flow | None = None,
     ) -> None:
         edge_id = key or f"{source}->{target}"
         self.edges.setdefault(
-            edge_id, GraphEdge(id=edge_id, source=source, target=target, label=label, kind=kind)
+            edge_id,
+            GraphEdge(id=edge_id, source=source, target=target, label=label, kind=kind, flow=flow),
         )
 
     # 隱藏已淘汰設備時，連同只能經由它們到達的下游節點一起移除。
@@ -245,6 +253,13 @@ class _Relations:
                 select(ServiceNetwork).where(ServiceNetwork.target_service_id.is_not(None))
             )
         }
+        # 共用網路是唯讀投影，流向只跟隨類型預設
+        self.shared_flow = (
+            db.scalar(
+                select(DependencyKind.default_flow).where(DependencyKind.code == "shared_network")
+            )
+            or "none"
+        )
 
 
 # 共用網路連線的標籤帶出 Compose 寫法的模式（service: 或 container:）
@@ -446,6 +461,7 @@ def _follow(b: _Builder, ctx: _Context, service: Service, seen: set[int]) -> Non
 
 # 服務依賴圖：所有服務（含沒有關聯者）以執行主機區分同名節點，依來源到目標畫已登記的關聯，
 # 同一對服務的多筆關聯各自一條；共用網路由 Docker 設定投影。只列登記的關係，不推斷可達性或流量。
+# 每條連線另帶有效資料流向（覆寫優先、否則類型預設），方向切換與重新排版由前端處理，不交換起訖。
 def _dependency_graph(db: Session, b: _Builder) -> None:
     relations = _Relations(db)
     services = db.scalars(
@@ -460,6 +476,7 @@ def _dependency_graph(db: Session, b: _Builder) -> None:
             _relation_label(relation),
             _relation_kind(relation),
             key=f"dep:{relation.id}",
+            flow=relation.effective_flow,
         )
     for user_id, network in relations.networks.items():
         b.edge(
@@ -468,6 +485,7 @@ def _dependency_graph(db: Session, b: _Builder) -> None:
             _shared_label(network),
             "shared_network",
             key=f"net:{user_id}",
+            flow=relations.shared_flow,
         )
 
 

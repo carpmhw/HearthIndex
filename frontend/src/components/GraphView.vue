@@ -12,7 +12,8 @@ import { NODE_HEIGHT, NODE_WIDTH, layoutGraph, type GraphEdgeIn, type GraphNodeI
 
 // 共用關聯圖：自動排版、可縮放平移，節點是前往對應詳細頁的連結（點擊與鍵盤 Enter 共用）。
 // focus 為聚焦的節點 id（由父層持有，換圖時由父層清除）；聚焦只改變強調樣式，不改資料範圍、不攔截點擊跳轉。
-const props = defineProps<{ nodes: GraphNodeIn[]; edges: GraphEdgeIn[]; focus: string | null }>()
+// edges 是展示用連線（依賴圖已依檢視模式轉換）；flowMode 時聚焦摘要改以流入、流出、雙向、無方向描述。
+const props = defineProps<{ nodes: GraphNodeIn[]; edges: GraphEdgeIn[]; focus: string | null; flowMode?: boolean }>()
 const emit = defineEmits<{ 'update:focus': [value: string | null] }>()
 const isMobile = useIsMobile()
 const layout = computed(() => layoutGraph(props.nodes, props.edges))
@@ -129,13 +130,19 @@ function onInnerScroll(event: Event) {
   el.scrollTop = 0
 }
 
-// 聚焦節點的直接上游與下游（只看相鄰一層）
+// 聚焦節點的直接上游與下游（只看相鄰一層）。資料流向模式下雙向與無方向的連線沒有上下游之分，另外列出；
+// 其他圖與依賴模式的箭頭都在終點，分組結果與原本相同。
 const related = computed(() => {
   const id = props.focus
   if (!id) return null
-  const upstream = props.edges.filter((e) => e.target === id).map((e) => e.source)
-  const downstream = props.edges.filter((e) => e.source === id).map((e) => e.target)
-  return { upstream, downstream, all: new Set([...upstream, ...downstream]) }
+  const other = (e: GraphEdgeIn) => (e.source === id ? e.target : e.source)
+  const touching = props.edges.filter((e) => e.source === id || e.target === id)
+  const directed = (e: GraphEdgeIn) => !props.flowMode || (e.arrows ?? 'end') === 'end'
+  const upstream = touching.filter((e) => directed(e) && e.target === id).map(other)
+  const downstream = touching.filter((e) => directed(e) && e.source === id).map(other)
+  const both = touching.filter((e) => !directed(e) && e.arrows === 'both').map(other)
+  const none = touching.filter((e) => !directed(e) && e.arrows === 'none').map(other)
+  return { upstream, downstream, both, none, all: new Set(touching.map(other)) }
 })
 
 // 換資料後（例如切換顯示已淘汰）聚焦的節點不在圖上時清除聚焦
@@ -153,7 +160,7 @@ const flowNodes = computed(() =>
     return { ...n, class: cls }
   }),
 )
-// 連線依語意加上線型 class（edge-{語意}），並以箭頭標示方向；Connector 部署不是轉送，不畫箭頭。
+// 連線依語意加上線型 class（edge-{語意}），並依排版結果的 arrows 畫終點、兩端或不畫箭頭（Connector 部署不畫）。
 // 同方向的平行邊改用 parallel 自訂連線，依 offset 彎曲分開。
 const flowEdges = computed(() =>
   layout.value.edges.map((e) => {
@@ -161,8 +168,9 @@ const flowEdges = computed(() =>
     return {
       ...e,
       type: e.offset ? 'parallel' : 'default',
-      data: { offset: e.offset },
-      markerEnd: e.deployment ? undefined : MarkerType.ArrowClosed,
+      data: { offset: e.offset, arrows: e.arrows },
+      markerEnd: e.arrows === 'none' ? undefined : MarkerType.ArrowClosed,
+      markerStart: e.arrows === 'both' ? MarkerType.ArrowClosed : undefined,
       class: [cls, e.deployment ? 'edge-deploy' : '', `edge-${e.semantic}`].filter(Boolean).join(' '),
     }
   }),
@@ -205,7 +213,12 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
       <NButton v-if="focus" size="small" @click="emit('update:focus', null)">取消聚焦</NButton>
     </div>
     <p v-if="related" class="focus-summary" aria-live="polite" data-testid="focus-summary">
-      聚焦 {{ labelOf(focus!) }}：上游 {{ related.upstream.map(labelOf).join('、') || '無' }}；下游 {{ related.downstream.map(labelOf).join('、') || '無' }}
+      <template v-if="flowMode">
+        聚焦 {{ labelOf(focus!) }}：流入自 {{ related.upstream.map(labelOf).join('、') || '無' }}；流出至 {{ related.downstream.map(labelOf).join('、') || '無' }}<template v-if="related.both.length">；雙向 {{ related.both.map(labelOf).join('、') }}</template><template v-if="related.none.length">；無方向 {{ related.none.map(labelOf).join('、') }}</template>
+      </template>
+      <template v-else>
+        聚焦 {{ labelOf(focus!) }}：上游 {{ related.upstream.map(labelOf).join('、') || '無' }}；下游 {{ related.downstream.map(labelOf).join('、') || '無' }}
+      </template>
     </p>
     <!-- 節點外框不可聚焦也不可選取，Tab 與 Enter 交給節點內的連結，避免同一節點兩個焦點、一次操作導覽兩次 -->
     <div ref="container" class="graph" data-testid="graph" @focusin="onFocusIn" @scroll.capture="onInnerScroll">
@@ -238,6 +251,7 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
           </RouterLink>
           <Handle type="source" :position="Position.Right" />
         </template>
+        <!-- 自訂連線收到的 marker 未設定時仍是空參照 url('#')，依 data.arrows 決定是否帶出 -->
         <template #edge-parallel="edge">
           <BaseEdge
             :id="edge.id"
@@ -245,7 +259,8 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
             :label-x="parallelPath(edge).labelX"
             :label-y="parallelPath(edge).labelY"
             :label="edge.label"
-            :marker-end="edge.markerEnd"
+            :marker-end="edge.data.arrows === 'none' ? undefined : edge.markerEnd"
+            :marker-start="edge.data.arrows === 'both' ? edge.markerStart : undefined"
             :style="edge.style"
             :interaction-width="edge.interactionWidth"
           />

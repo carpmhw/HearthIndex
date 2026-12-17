@@ -236,3 +236,113 @@ def test_shared_network_and_gateway_are_distinct(client, gluetun):
     _, edges = _graph(client, "dependencies")
     labels = {e["kind"]: e["label"] for e in _edges_between(edges, q, g)}
     assert labels == {"shared_network": "共用網路（service:）", "gateway": "網路閘道"}
+
+
+# ── 資料流向 ──
+
+
+@pytest.fixture
+def alloy(client):
+    """Alloy 採集 Exporter 的 /metrics（9100），再寫入 Prometheus。"""
+    host = make_device(client, "VM-1", "虛擬機")
+    s = {
+        "alloy": _service(client, host, "Alloy"),
+        "exporter": _service(
+            client, host, "Exporter", ports=[{"purpose": "metrics", "host_port": 9100, **WEB}]
+        ),
+        "prometheus": _service(client, host, "Prometheus"),
+    }
+    s["scrape"] = _relate(
+        client,
+        s["alloy"],
+        s["exporter"],
+        _kind(client, "metrics_scrape"),
+        target_port_id=s["exporter"]["ports"][0]["id"],
+        path="/metrics",
+    )
+    s["write"] = _relate(client, s["alloy"], s["prometheus"], _kind(client, "data_write"))
+    return s
+
+
+def test_reverse_flow_keeps_dependency_direction_and_port_owner(client, alloy):
+    alloy_detail = client.get(f"/api/services/{alloy['alloy']['id']}").json()
+    exporter_detail = client.get(f"/api/services/{alloy['exporter']['id']}").json()
+    [scrape] = [u for u in alloy_detail["uses"] if u["kind"]["code"] == "metrics_scrape"]
+    [seen_from_exporter] = exporter_detail["used_by"]
+    # 兩端看到同一筆、同一流向；Alloy 仍是使用方，目標埠仍屬 Exporter
+    assert scrape == seen_from_exporter
+    assert scrape["effective_flow"] == "reverse"
+    assert (scrape["source"]["name"], scrape["target"]["name"]) == ("Alloy", "Exporter")
+    assert scrape["target_port"]["host_port"] == 9100
+    assert exporter_detail["ports"][0]["id"] == scrape["target_port"]["id"]
+
+    # 圖 API 保留原始來源與目標，另帶有效流向，與明細一致
+    _, edges = _graph(client, "dependencies")
+    a, e, p = (f"service:{alloy[k]['id']}" for k in ("alloy", "exporter", "prometheus"))
+    [scrape_edge] = _edges_between(edges, a, e)
+    [write_edge] = _edges_between(edges, a, p)
+    assert (scrape_edge["id"], scrape_edge["kind"], scrape_edge["flow"]) == (
+        f"dep:{alloy['scrape']['id']}",
+        "scrape",
+        "reverse",
+    )
+    assert scrape_edge["label"] == "監控採集・metrics 9100/TCP・/metrics"
+    assert (write_edge["kind"], write_edge["flow"]) == ("dependency", "forward")
+    assert not _edges_between(edges, e, a)
+
+
+def test_graph_flow_follows_override_and_kind_default(client, alloy):
+    scrape_kind = _kind(client, "metrics_scrape")
+    client.put(
+        f"/api/dependency-kinds/{scrape_kind['id']}",
+        json={"name": scrape_kind["name"], "default_flow": "both"},
+    )
+    body = {
+        "source_service_id": alloy["alloy"]["id"],
+        "target_service_id": alloy["prometheus"]["id"],
+        "kind_id": _kind(client, "data_write")["id"],
+        "flow_override": "none",
+    }
+    client.put(f"/api/service-dependencies/{alloy['write']['id']}", json=body)
+    _, edges = _graph(client, "dependencies")
+    flows = {e["id"]: e["flow"] for e in edges}
+    assert flows[f"dep:{alloy['scrape']['id']}"] == "both"
+    assert flows[f"dep:{alloy['write']['id']}"] == "none"
+    # 匯出保留原始欄位，可對照出相同的有效流向
+    tables = client.get("/api/export/json").json()["tables"]
+    kinds = {k["id"]: k["default_flow"] for k in tables["dependency_kinds"]}
+    for row in tables["service_dependencies"]:
+        assert (row["flow_override"] or kinds[row["kind_id"]]) == flows[f"dep:{row['id']}"]
+
+
+def test_shared_network_projection_follows_kind_default(client, gluetun):
+    shared = _kind(client, "shared_network")
+    q, g = (f"service:{gluetun[k]['id']}" for k in ("qbit", "gluetun"))
+    _, edges = _graph(client, "dependencies")
+    assert [e["flow"] for e in _edges_between(edges, q, g)] == ["none"]
+    client.put(
+        f"/api/dependency-kinds/{shared['id']}",
+        json={"name": shared["name"], "default_flow": "both"},
+    )
+    _, edges = _graph(client, "dependencies")
+    assert [e["flow"] for e in _edges_between(edges, q, g)] == ["both"]
+    [projection] = client.get(f"/api/services/{gluetun['qbit']['id']}").json()["uses"]
+    assert (projection["readonly"], projection["flow_override"], projection["effective_flow"]) == (
+        True,
+        None,
+        "both",
+    )
+
+
+def test_exposure_graph_ignores_flow(client, chain):
+    db_kind = _kind(client, "database")
+    client.put(
+        f"/api/dependency-kinds/{db_kind['id']}",
+        json={"name": db_kind["name"], "default_flow": "reverse"},
+    )
+    b, db = (f"service:{chain[k]['id']}" for k in ("B", "DB"))
+    _, edges = _graph(client, "exposure", include_dependencies=True)
+    [dep] = _edges_between(edges, b, db)
+    # 存取圖仍按依賴方向追蹤，不帶流向
+    assert dep["flow"] is None
+    assert not _edges_between(edges, db, b)

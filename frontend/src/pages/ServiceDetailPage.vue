@@ -8,6 +8,7 @@ import AccessRouteDialog from '../components/AccessRouteDialog.vue'
 import DependencyDialog from '../components/DependencyDialog.vue'
 import ServiceDialog from '../components/ServiceDialog.vue'
 import { serviceListSession } from '../serviceListSession'
+import { flowSentence } from '../utils/serviceFlow'
 import { ACCESS_SCOPE_LABELS, APP_PROTOCOL_LABELS, DEPLOY_LABELS, NETWORK_MODE_LABELS, networkSyntax, DNS_LABELS, PROXY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS, portLabel, portText } from '../utils/format'
 
 const props = defineProps<{ id: number }>()
@@ -317,6 +318,7 @@ function remove() {
               <span v-if="r.target_port">{{ portLabel(r.target_port) }}</span>
               <code v-if="r.path" class="location-path">{{ r.path }}</code>
               <span v-if="r.notes" class="muted small">{{ r.notes }}</span>
+              <span class="flow small" data-testid="dependency-flow">資料 {{ flowSentence(r.effective_flow, r.source.name, r.target.name) }}<span class="muted">・{{ r.flow_override ? '個別指定' : '跟隨類型' }}</span></span>
               <template v-if="r.readonly">
                 <span class="muted small">由 Docker 網路模式帶入</span>
                 <NButton v-if="side === 'uses'" size="tiny" quaternary @click="editing = true">修改網路模式</NButton>
@@ -500,6 +502,11 @@ function remove() {
 .relation-actions {
   display: inline-flex;
   gap: 2px;
+}
+
+/* 資料流向與依賴關係分開標示：流向一律以原依賴的來源與目標描述，兩端看到的相同 */
+.flow {
+  overflow-wrap: anywhere;
 }
 
 .sub-title {
