@@ -65,27 +65,29 @@ export function canvasMeasure(): Measure {
   }
 }
 
-// 副標分行：優先在「、」之後換行（多埠清單一行一個或多個），單一項目仍超過可用寬度時逐字拆開。
-// 串接結果必須等於原文，因此不去除空白、不補任何字元
+// 手動換行與空行都佔用行高。每段優先在「、」之後換行，單項過長才逐字拆開。
 export function wrapSublabel(text: string, measure: Measure, width = SUB_WIDTH): string[] {
+  if (!text) return []
   const lines: string[] = []
-  let line = ''
-  for (const token of text.split(/(?<=、)/)) {
-    if (measure(line + token) <= width) {
-      line += token
-      continue
-    }
-    if (line) lines.push(line)
-    line = ''
-    for (const ch of token) {
-      if (line && measure(line + ch) > width) {
-        lines.push(line)
-        line = ''
+  for (const paragraph of text.split(/\r\n|[\r\n]/)) {
+    let line = ''
+    for (const token of paragraph.split(/(?<=、)/)) {
+      if (measure(line + token) <= width) {
+        line += token
+        continue
       }
-      line += ch
+      if (line) lines.push(line)
+      line = ''
+      for (const ch of token) {
+        if (line && measure(line + ch) > width) {
+          lines.push(line)
+          line = ''
+        }
+        line += ch
+      }
     }
+    lines.push(line)
   }
-  if (line) lines.push(line)
   return lines
 }
 

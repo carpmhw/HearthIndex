@@ -95,6 +95,14 @@ describe('多行節點排版', () => {
     expect(byId['service:none'].data.sublabelLines).toEqual([])
   })
 
+  it('手動換行保留空行，每一段仍依可用寬度分行', () => {
+    const sublabel = `甲\r\n\n${'a'.repeat(24)}\r乙\n`
+    const [n] = layoutGraph([{ ...hostNodes[0], sublabel }], [], measure).nodes
+    expect(n.data.sublabel).toBe(sublabel)
+    expect(n.data.sublabelLines).toEqual(['甲', '', 'a'.repeat(23), 'a', '乙', ''])
+    expect(n.data.height).toBe(143)
+  })
+
   it('高度依行數計算，無副標至少 56px', () => {
     expect(byId['service:none'].data.height).toBeGreaterThanOrEqual(56)
     expect(byId['device:1'].data.height).toBeGreaterThanOrEqual(56)

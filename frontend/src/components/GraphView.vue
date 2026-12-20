@@ -401,6 +401,8 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
 .sub {
   font-size: 12px;
   line-height: 16px;
+  /* 空白列沒有文字行盒，仍須與匯出圖片保留相同的行距。 */
+  min-height: 1lh;
   white-space: pre;
   color: var(--ink-soft);
 }

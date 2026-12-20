@@ -280,6 +280,16 @@ describe('服務依賴圖的資料流向匯出', () => {
 })
 
 describe('多行節點匯出', () => {
+  it('手動換行與空行在原文及遮蔽圖中都保留垂直間距', () => {
+    const graph = layoutGraph([{ id: 'a', label: '主機', kind: 'device', link: '/', sublabel: '甲\r\n\n乙' }], [])
+    for (const mask of [false, true]) {
+      const { svg } = renderGraphSvg(selectScope(graph, 'full', null, null), options({ mask }))
+      const rows = [...svg.matchAll(/<text [^>]*y="([^"]+)"[^>]*xml:space="preserve"[^>]*>(.*?)<\/text>/g)]
+      expect(rows.map((m) => m[2])).toEqual(['甲', '', '乙'])
+      expect(Number(rows[2][1]) - Number(rows[0][1])).toBe(32)
+    }
+  })
+
   // 固定字寬：每字 7px，副標一行最多 23 字
   const measure = (text: string) => [...text].length * 7
   const FOUR = 'Port 8000→8000/TCP、8388→8388/TCP、8388→8388/UDP、9999→9999/TCP'

@@ -51,7 +51,12 @@ async function expectNoOverlap(page: Page) {
   const boxes = await page.locator('.vue-flow__node').evaluateAll((els) =>
     els.map((el) => {
       const r = el.getBoundingClientRect()
-      const lines = Array.from(el.querySelectorAll('.sub')).map((s) => s.getBoundingClientRect())
+      // 文字可能超出 flex 子元素，直接量測各行字形的範圍。
+      const lines = Array.from(el.querySelectorAll('.sub')).flatMap((s) => {
+        const range = document.createRange()
+        range.selectNodeContents(s)
+        return [...range.getClientRects()]
+      })
       const inner = el.querySelector('.node')!.getBoundingClientRect()
       return {
         id: (el as HTMLElement).dataset.id,
@@ -59,7 +64,7 @@ async function expectNoOverlap(page: Page) {
         right: r.right,
         top: r.top,
         bottom: r.bottom,
-        linesInside: lines.every((l) => l.top >= inner.top - 0.5 && l.bottom <= inner.bottom + 0.5 && l.right <= inner.right + 0.5),
+        linesInside: lines.every((l) => l.top >= inner.top - 0.5 && l.bottom <= inner.bottom + 0.5 && l.left >= inner.left - 0.5 && l.right <= inner.right + 0.5),
       }
     }),
   )
@@ -72,7 +77,7 @@ async function expectNoOverlap(page: Page) {
   }
 }
 
-// 連線端點在節點左右側的垂直中心：Handle 的中心與節點中心相同高度
+// 同時檢查接點與進入服務的實際曲線，避免只有接點跟著新高度移動。
 async function expectHandlesCentered(page: Page, label: string) {
   const n = node(page, label)
   const box = (await n.boundingBox())!
@@ -80,6 +85,13 @@ async function expectHandlesCentered(page: Page, label: string) {
     const h = (await handle.boundingBox())!
     expect(Math.abs(h.y + h.height / 2 - (box.y + box.height / 2))).toBeLessThanOrEqual(1)
   }
+  const ends = await page.locator('path.vue-flow__edge-path').evaluateAll((paths) => paths.map((el) => {
+    const path = el as SVGPathElement
+    const point = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM()!)
+    return { x: point.x, y: point.y }
+  }))
+  const scale = await zoom(page)
+  expect(ends.some((p) => Math.abs(p.x - box.x) <= 6 * scale && Math.abs(p.y - box.y - box.height / 2) <= 1)).toBe(true)
 }
 
 for (const [kind, title] of [
@@ -108,12 +120,45 @@ for (const [kind, title] of [
   })
 }
 
+for (const width of [360, 1280]) {
+  test(`${width}px：副標手動換行及空行不溢出節點`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 850 })
+    // 只改測試主機的類型顯示，保留真實節點、連線與其他案例的資料。
+    await page.route('**/api/graphs/hosts*', async (route) => {
+      const response = await route.fetch()
+      const json = await response.json()
+      const host = json.nodes.find((n: { label: string }) => n.label === '重疊主機')
+      host.sublabel = '甲\r\n\n乙\n丙\n丁\n戊\n己\n庚'
+      await route.fulfill({ response, json })
+    })
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.goto('/graphs/hosts')
+      if (width === 360) await page.getByText('圖', { exact: true }).click()
+      const host = node(page, '重疊主機')
+      await expect(host).toContainText('庚')
+      await host.getByRole('link').focus()
+      await expectNoOverlap(page)
+      const rows = host.locator('.sub')
+      await expect(rows).toHaveCount(8)
+      const dy = (await rows.nth(2).boundingBox())!.y - (await rows.first().boundingBox())!.y
+      expect(dy / (await zoom(page))).toBeCloseTo(32, 0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      await page.screenshot({ path: testInfo.outputPath(`${width}-${colorScheme}.png`) })
+    }
+  })
+}
+
 test('鍵盤移至畫布外的多行節點時整個節點進入視野，Enter 導覽一次', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/graphs/hosts')
   const graph = page.getByTestId('graph')
   const gluetun = node(page, '疊 gluetun')
   await expect(gluetun).toHaveCount(1)
+  // 先找到前一個 Tab 停駐點，讓後續拖曳後的鍵盤操作確實從相鄰元素出發。
+  await gluetun.getByRole('link').focus()
+  await page.keyboard.press('Shift+Tab')
+  const previous = await page.locator(':focus').elementHandle()
   // 把 gluetun 移到畫布下緣，底部 25px 在畫布外：露出的高度仍容得下 56px 的單行節點，固定高度的判斷會誤以為已完整可見
   const pane = (await graph.boundingBox())!
   const before = (await gluetun.boundingBox())!
@@ -125,7 +170,9 @@ test('鍵盤移至畫布外的多行節點時整個節點進入視野，Enter �
   const partial = (await gluetun.boundingBox())!
   expect(partial.y + partial.height).toBeGreaterThan(pane.y + pane.height)
 
-  await gluetun.getByRole('link').focus()
+  await previous!.focus()
+  await page.keyboard.press('Tab')
+  await expect(gluetun.getByRole('link')).toBeFocused()
   await expect
     .poll(async () => {
       const b = (await gluetun.boundingBox())!
@@ -165,9 +212,43 @@ async function exportAs(page: Page, format: 'PNG' | 'SVG（向量）', scope?: s
 
 const svgText = async (download: Download) => readFile((await download.path())!, 'utf8')
 
-async function pngDimensions(download: Download) {
+// 以同範圍的 SVG 定位各筆映射，在 PNG 內逐列檢查文字與底色的對比，避免空白或截斷的圖片通過。
+async function expectPngMappings(page: Page, download: Download, svg: string, mappings = FOUR) {
   const bytes = await readFile((await download.path())!)
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+  const result = await page.evaluate(async ({ png, svg, mappings }) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${png}`
+    await image.decode()
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
+    const root = doc.documentElement
+    const group = doc.querySelector('g[clip-path]')!.parentElement!
+    const [dx, dy] = group.getAttribute('transform')!.slice(10, -1).split(',').map(Number)
+    const service = [...group.querySelectorAll('g')].find((g) => g.textContent?.includes('疊 gluetun'))!
+    const labels = [...service.querySelectorAll('text')]
+    const ctx = document.createElement('canvas').getContext('2d')!
+    // 只取文字列內部，避開框線、色條與相鄰列；預設 PNG 為兩倍尺寸。
+    // 取樣前清空，讓超出圖片範圍的末行無法沿用上一次的像素。
+    const ink = mappings.map((mapping) => {
+      const label = labels.find((t) => t.textContent?.includes(mapping))!
+      const x = Math.round((dx + Number(label.getAttribute('x'))) * 2)
+      const y = Math.round((dy + Number(label.getAttribute('y'))) * 2)
+      ctx.clearRect(0, 0, 150, 24)
+      ctx.drawImage(image, x - 6, y - 12, 150, 24, 0, 0, 150, 24)
+      const pixels = ctx.getImageData(0, 0, 150, 24).data
+      let count = 0
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (Math.abs(pixels[i + 1] - pixels[1]) > 40) count++
+      }
+      return count
+    })
+    return {
+      ink,
+      size: [image.width, image.height],
+      expected: [Number(root.getAttribute('width')) * 2, Number(root.getAttribute('height')) * 2],
+    }
+  }, { png: bytes.toString('base64'), svg, mappings })
+  expect(result.size).toEqual(result.expected)
+  for (const [i, count] of result.ink.entries()) expect(count, mappings[i]).toBeGreaterThan(100)
 }
 
 // 在空白頁面渲染下載的 SVG，檢查每個節點群組的文字都在外框內、各節點外框互不重疊（含可讀的末行）
@@ -209,8 +290,7 @@ test('匯出完整圖與聚焦：SVG 與 PNG 保留四筆映射且末行在外�
   const full = await svgText(await exportAs(page, 'SVG（向量）'))
   for (const mapping of FOUR) expect(full).toContain(mapping)
   await expectSvgReadable(page, full)
-  const size = full.match(/^<svg[^>]* width="(\d+)" height="(\d+)"/)!
-  expect(await pngDimensions(await exportAs(page, 'PNG'))).toEqual({ width: Number(size[1]) * 2, height: Number(size[2]) * 2 })
+  await expectPngMappings(page, await exportAs(page, 'PNG'), full)
 
   const picker = page.getByLabel('聚焦節點', { exact: true }).first()
   await picker.click()
@@ -221,8 +301,7 @@ test('匯出完整圖與聚焦：SVG 與 PNG 保留四筆映射且末行在外�
   expect(focused).toContain('重疊主機')
   expect(focused).not.toContain('疊 Portainer')
   await expectSvgReadable(page, focused)
-  const png = await pngDimensions(await exportAs(page, 'PNG', '聚焦節點與直接關聯'))
-  expect(png.height).toBeGreaterThan(0)
+  await expectPngMappings(page, await exportAs(page, 'PNG', '聚焦節點與直接關聯'), focused)
   expect(await transform(page)).toBe(before)
 })
 
@@ -260,11 +339,17 @@ test('匯出目前視野：視野只含多行節點下半部時仍輸出該節�
   const svg = await svgText(await exportAs(page, 'SVG（向量）', '目前視野'))
   expect(svg).toContain('9999→9999/TCP')
   // 裁切範圍就是畫布可見範圍換回原始比例
-  const clip = svg.match(/<clipPath id="area"><rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)"/)!
+  const clip = svg.match(/<clipPath id="area"><rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/)!
+  const [x, y] = await page.evaluate((matrix) => {
+    const origin = new DOMMatrix(matrix).inverse().transformPoint({ x: 0, y: 0 })
+    return [origin.x, origin.y]
+  }, before)
   const inner = await graph.evaluate((el) => ({ width: el.clientWidth, height: el.clientHeight }))
-  expect(Math.abs(Number(clip[1]) - inner.width / scale)).toBeLessThanOrEqual(1)
-  expect(Math.abs(Number(clip[2]) - inner.height / scale)).toBeLessThanOrEqual(1)
-  expect((await pngDimensions(await exportAs(page, 'PNG', '目前視野'))).width).toBeGreaterThan(0)
+  expect(Math.abs(Number(clip[1]) - x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(Number(clip[2]) - y)).toBeLessThanOrEqual(1)
+  expect(Math.abs(Number(clip[3]) - inner.width / scale)).toBeLessThanOrEqual(1)
+  expect(Math.abs(Number(clip[4]) - inner.height / scale)).toBeLessThanOrEqual(1)
+  await expectPngMappings(page, await exportAs(page, 'PNG', '目前視野'), svg, [FOUR[3]])
   expect(await transform(page)).toBe(before)
 })
 
@@ -277,6 +362,6 @@ test.describe('手機清單', () => {
     const svg = await svgText(await exportAs(page, 'SVG（向量）'))
     for (const mapping of FOUR) expect(svg).toContain(mapping)
     await expectSvgReadable(page, svg)
-    expect((await pngDimensions(await exportAs(page, 'PNG'))).height).toBeGreaterThan(0)
+    await expectPngMappings(page, await exportAs(page, 'PNG'), svg)
   })
 })
