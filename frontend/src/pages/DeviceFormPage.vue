@@ -25,6 +25,7 @@ import { useCatalog } from '../composables/useCatalog'
 import { useIsMobile } from '../composables/useIsMobile'
 import { deviceListSession } from '../deviceListSession'
 import { DEVICE_ICONS, type DeviceIconKey } from '../utils/deviceIcons'
+import { deviceToForm, duplicateForm, type DeviceFormState } from '../utils/deviceDuplication'
 import {
   CONFIDENCE_LABELS,
   POWER_SUPPLY_LABELS,
@@ -36,9 +37,11 @@ import {
 } from '../utils/format'
 
 type DeviceIn = Schemas['DeviceIn']
+type DeviceDetail = Schemas['DeviceDetailOut']
 type FieldDefinition = Schemas['FieldDefinition']
 
-const props = defineProps<{ id?: number }>()
+// id：編輯對象；sourceId：複製的來源（新增一台，不會修改來源）。兩者皆無時為一般新增
+const props = defineProps<{ id?: number; sourceId?: number }>()
 const router = useRouter()
 const message = useMessage()
 const catalog = useCatalog()
@@ -54,6 +57,11 @@ const showAllPower = ref(false)
 // 圖示選擇器預設收起，只顯示目前圖示；33 個選項在手機上很長
 const showIconPicker = ref(false)
 const isMobile = useIsMobile()
+// 複製狀態：目前來源（連續複製時為上一筆剛建立的設備）、來源是否已不存在、網卡結構勾選，以及名稱建議是否因超長而留空
+const source = ref<DeviceDetail | null>(null)
+const sourceMissing = ref(false)
+const copyInterfaces = ref(false)
+const nameTooLong = ref(false)
 
 // 手機上可收合的低頻分組；桌面一律展開。只是畫面狀態，換設備時重設為收合
 type GroupKey = 'purchase' | 'attributes' | 'other'
@@ -84,28 +92,27 @@ async function revealError(field: string | null) {
   control?.scrollIntoView({ block: 'center' })
 }
 
-const form = reactive({
+const form = reactive<DeviceFormState>({
   name: '',
-  type_id: null as number | null,
-  installed_in_id: null as number | null,
-  power_supply: 'unknown' as DeviceIn['power_supply'],
-  power_source_id: null as number | null,
+  type_id: null,
+  installed_in_id: null,
+  power_supply: 'unknown',
+  power_source_id: null,
   model: '',
   serial_number: '',
-  serial_number_reason: null as DeviceIn['serial_number_reason'],
+  serial_number_reason: null,
   location: '',
-  status: 'active' as DeviceIn['status'],
-  purchase_date: null as number | null,
-  purchase_date_precision: 'unknown' as NonNullable<DeviceIn['purchase_date_precision']>,
+  status: 'active',
+  purchase_date: null,
+  purchase_date_precision: 'unknown',
   purchase_date_unavailable: false,
   purchase_source: '',
-  price: null as number | null,
-  warranty_expires_on: null as number | null,
-  confidence: 'unknown' as NonNullable<DeviceIn['confidence']>,
-  attributes: {} as Record<string, unknown>,
+  price: null,
+  warranty_expires_on: null,
+  confidence: 'unknown',
+  attributes: {},
   notes: '',
-  // null 表示跟隨類型圖示
-  icon_override: null as DeviceIconKey | null,
+  icon_override: null,
 })
 
 onMounted(async () => {
@@ -117,8 +124,22 @@ onMounted(async () => {
   allDevices.value = devices
   locations.value = locs
   if (props.id) await loadDevice(props.id)
+  if (props.sourceId) await loadSource(props.sourceId)
   loading.value = false
 })
+
+// 從其他來源的複製網址進入同一個頁面元件時重新讀取；連續複製已先換好來源，不會重複載入。
+// 換來源視為重新開始，網卡勾選回到預設
+watch(
+  () => props.sourceId,
+  async (id) => {
+    if (!id || id === source.value?.id) return
+    copyInterfaces.value = false
+    loading.value = true
+    await loadSource(id)
+    loading.value = false
+  },
+)
 
 // 「儲存並編輯下一台」會在同一個頁面元件換成另一台，需重新載入表單並清掉上一台的錯誤與展開狀態。
 watch(
@@ -137,29 +158,34 @@ watch(
 // 依目前設備把表單填好；尚未改過的欄位也一律覆寫，避免殘留上一台的值。
 async function loadDevice(id: number) {
   const d = await unwrap(api.GET('/api/devices/{device_id}', { params: { path: { device_id: id } } }))
-  Object.assign(form, {
-    name: d.name,
-    type_id: d.type_id,
-    installed_in_id: d.installed_in?.id ?? null,
-    power_supply: d.power_supply,
-    power_source_id: d.power_source?.id ?? null,
-    model: d.model ?? '',
-    serial_number: d.serial_number ?? '',
-    serial_number_reason: d.serial_number_reason,
-    location: d.location ?? '',
-    status: d.status,
-    purchase_date: isoDateToTimestamp(d.purchase_date),
-    purchase_date_precision: d.purchase_date_precision,
-    purchase_date_unavailable: d.purchase_date_unavailable,
-    purchase_source: d.purchase_source ?? '',
-    price: d.price,
-    warranty_expires_on: isoDateToTimestamp(d.warranty_expires_on),
-    confidence: d.confidence,
-    attributes: { ...d.attributes },
-    notes: d.notes ?? '',
-    icon_override: d.icon_override,
-  })
+  Object.assign(form, deviceToForm(d))
 }
+
+// 複製：讀取來源後預填。來源不存在時不顯示表單，避免被當成空白新增送出
+async function loadSource(id: number) {
+  try {
+    prefill(await unwrap(api.GET('/api/devices/{device_id}', { params: { path: { device_id: id } } })))
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) throw e
+    source.value = null
+    sourceMissing.value = true
+  }
+}
+
+// 以 d 為來源初始化一張複製表單：名稱建議避開所有已載入的名稱（含已淘汰、已轉出與本次新增），
+// 並清掉上一張表單的錯誤、展開與圖示選擇器狀態
+function prefill(d: DeviceDetail) {
+  source.value = d
+  sourceMissing.value = false
+  Object.assign(form, duplicateForm(d, new Set(allDevices.value.map((x) => x.name))))
+  nameTooLong.value = !form.name
+  fieldError.value = null
+  showIconPicker.value = false
+  Object.assign(openGroups, { purchase: false, attributes: false, other: false })
+}
+
+// 名稱建議超過上限而留空時的提示；使用者填入名稱後消失
+const nameHint = computed(() => (nameTooLong.value && !form.name.trim() ? '自動編號後超過 128 字元，請輸入設備名稱' : undefined))
 
 // 跟隨類型時顯示的圖示；尚未選類型時用一般設備。
 const typeIcon = computed<DeviceIconKey>(() => catalog.typeById(form.type_id)?.icon ?? 'generic')
@@ -226,8 +252,10 @@ function payload(): DeviceIn {
 // 目前設備在清單結果中的位置；不在結果中（或新增設備）時為 null，「儲存並編輯下一台」停用。
 const position = computed(() => (props.id ? deviceListSession.neighbors(props.id) : null))
 
-// 儲存後前往設備頁；thenNext 時改為開啟清單結果中下一台的編輯頁。欄位錯誤標在欄位上，失敗時留在原頁。
+// 儲存後前往設備頁；thenNext 在編輯時開啟清單結果中下一台的編輯頁，在複製時以剛建立的設備繼續複製。
+// 欄位錯誤標在欄位上，失敗時留在原頁並保留輸入；送出中再次觸發（連按、Enter）直接忽略，只送一次。
 async function save(thenNext = false) {
+  if (saving.value) return
   fieldError.value = null
   if (!form.type_id) {
     fieldError.value = { field: 'type_id', message: '請選擇類型' }
@@ -239,12 +267,28 @@ async function save(thenNext = false) {
     const body = payload()
     const saved = props.id
       ? await unwrap(api.PUT('/api/devices/{device_id}', { params: { path: { device_id: props.id } }, body }))
-      : await unwrap(api.POST('/api/devices', { body }))
+      : source.value
+        ? await unwrap(
+            api.POST('/api/devices/{device_id}/duplicate', {
+              params: { path: { device_id: source.value.id }, query: { copy_interfaces: copyInterfaces.value } },
+              body,
+            }),
+          )
+        : await unwrap(api.POST('/api/devices', { body }))
     message.success(props.id ? '已儲存' : '已新增設備')
+    if (source.value && thenNext) {
+      await continueFrom(saved)
+      return
+    }
     const next = thenNext ? position.value?.next : null
     router.push(next ? `/devices/${next}/edit` : `/devices/${saved.id}`)
   } catch (e) {
     if (!(e instanceof ApiError)) throw e
+    // 複製時沒有欄位的 404 代表來源已被刪除：顯示返回清單的提示，表單內容保留
+    if (source.value && e.status === 404 && !e.field) {
+      sourceMissing.value = true
+      return
+    }
     fieldError.value = { field: e.field, message: e.message }
     if (!e.field) message.error(e.message)
     await revealError(e.field)
@@ -252,21 +296,48 @@ async function save(thenNext = false) {
     saving.value = false
   }
 }
+
+// 新增並繼續複製：剛建立的設備成為下一筆的來源，加入候選設備、已用名稱與位置選項後只預填一次。
+// 網卡勾選只在新來源也有網卡時延續（有勾選時新設備才會有網卡）。網址同步為新來源，重整或取消都回到它
+async function continueFrom(saved: DeviceDetail) {
+  allDevices.value = [...allDevices.value, saved]
+  if (saved.location && !locations.value.includes(saved.location)) locations.value = [...locations.value, saved.location]
+  copyInterfaces.value = copyInterfaces.value && saved.interfaces.length > 0
+  prefill(saved)
+  await router.replace(`/devices/${saved.id}/duplicate`)
+  await nextTick()
+  const input = document.querySelector<HTMLInputElement>('input[name=name]')
+  input?.focus()
+  input?.select()
+}
+
+// 取消：複製時明確回到目前來源（連續複製後是上一筆剛建立的設備），其他情況回上一頁
+function cancel() {
+  if (source.value) router.push(`/devices/${source.value.id}`)
+  else router.back()
+}
 </script>
 
 <template>
   <div class="stack">
     <DeviceSequenceNav v-if="id" :device-id="id" />
     <div class="page-head">
-      <h1 class="page-title">{{ id ? '編輯設備' : '新增設備' }}</h1>
+      <h1 class="page-title">{{ id ? '編輯設備' : sourceId ? '複製設備' : '新增設備' }}</h1>
     </div>
     <NSkeleton v-if="loading" text :repeat="8" />
-    <form v-else class="panel device-form" @submit.prevent="save()">
+    <div v-if="!loading && sourceMissing" class="panel source-alert" role="alert">
+      <span>找不到來源設備，可能已被刪除。{{ source ? '已填寫的資料仍保留在下方。' : '' }}</span>
+      <NButton size="small" @click="router.push('/devices')">返回設備清單</NButton>
+    </div>
+    <p v-if="!loading && source" class="muted" data-testid="duplicate-source">
+      來源：<RouterLink :to="`/devices/${source.id}`">{{ source.name }}</RouterLink>。按下新增才會建立設備；請檢查備註與專屬欄位是否含只屬於來源的資訊。
+    </p>
+    <form v-if="!loading && (!sourceId || source)" class="panel device-form" @submit.prevent="save()">
       <NForm label-placement="top">
         <!-- 分組順序與新增、編輯相同；手機預設收合購買與保固、類型屬性與其他資訊 -->
         <FormGroup id="fg-basic" title="基本資料">
           <div class="grid basic-fields">
-            <NFormItem label="名稱" required :feedback="feedback('name')" :validation-status="status('name')">
+            <NFormItem label="名稱" required :feedback="feedback('name') ?? nameHint" :validation-status="status('name') ?? (nameHint ? 'warning' : undefined)">
               <NInput v-model:value="form.name" placeholder="例：客廳電視" :input-props="{ name: 'name' }" />
             </NFormItem>
             <NFormItem label="類型" required :feedback="feedback('type_id')" :validation-status="status('type_id')">
@@ -434,10 +505,16 @@ async function save(thenNext = false) {
           </NFormItem>
         </FormGroup>
       </NForm>
+      <!-- 複製網卡結構：只在來源有網卡時出現，張數是開啟表單時的來源網卡數 -->
+      <div v-if="source?.interfaces.length" class="copy-interfaces" data-testid="copy-interfaces">
+        <NCheckbox v-model:checked="copyInterfaces">同時複製網卡結構（{{ source.interfaces.length }} 張）</NCheckbox>
+        <p class="muted">只建立名稱與連線方式相同的新網卡；MAC、IP、接線、連接埠與備註不會複製。</p>
+      </div>
       <!-- 手機時黏在視窗底部，捲動長表單仍可儲存；位於表單流的最後，捲到底時不會蓋住最後一個欄位 -->
       <div class="actions" data-testid="form-actions">
-        <NButton @click="router.back()">取消</NButton>
-        <NButton type="primary" attr-type="submit" :loading="saving">{{ id ? '儲存' : '新增設備' }}</NButton>
+        <NButton @click="cancel">取消</NButton>
+        <NButton v-if="source" :loading="saving" :disabled="saving" @click="save(true)">新增並繼續複製</NButton>
+        <NButton type="primary" attr-type="submit" :loading="saving" :disabled="saving">{{ id ? '儲存' : '新增設備' }}</NButton>
         <NButton v-if="id" :disabled="!position?.next" :loading="saving" @click="save(true)">儲存並編輯下一台</NButton>
       </div>
     </form>
@@ -489,6 +566,25 @@ async function save(thenNext = false) {
 
 .full {
   width: 100%;
+}
+
+/* 來源已不存在：提示與返回清單並排，窄螢幕換行 */
+.source-alert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  border-color: var(--danger);
+}
+
+.copy-interfaces {
+  margin-top: 8px;
+}
+
+.copy-interfaces p {
+  margin: 4px 0 0;
+  font-size: var(--text-sm);
 }
 
 .actions {

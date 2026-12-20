@@ -1,4 +1,4 @@
-"""設備的商業規則：類型屬性驗證、購買日精確度、父子關係檢查、刪除參照與待補資料判定。"""
+"""設備的商業規則：類型屬性驗證、購買日精確度、父子關係檢查、刪除參照、待補資料判定與複製網卡結構。"""
 
 import re
 from collections.abc import Callable
@@ -255,3 +255,9 @@ def matches_keyword(device: Device, keyword: str) -> bool:
     return bool(compact) and any(
         i.mac and compact in i.mac.replace(":", "") for i in device.interfaces
     )
+
+
+# 複製設備時的網卡結構：依來源網卡順序建立全新的網卡，只沿用名稱標籤與連線方式。
+# MAC、IP 配置、接線、連接埠、備註與掃描紀錄都是個別設備的網路身分，刻意不帶，也不需要走掃描綁定。
+def interface_structure(source: Device) -> list[Interface]:
+    return [Interface(label=i.label, connection_type=i.connection_type) for i in source.interfaces]
