@@ -15,7 +15,7 @@ import {
   type Viewport,
   type ZoneGroup,
 } from '../utils/graphExport'
-import { layoutGraph, type GraphEdgeIn, type GraphNodeIn } from '../utils/graphLayout'
+import { canvasMeasure, layoutGraph, type GraphEdgeIn, type GraphNodeIn } from '../utils/graphLayout'
 import type { Arrows } from '../utils/serviceFlow'
 
 // 匯出圖片：在本機把目前的圖（已套用篩選）產生為 PNG 或獨立 SVG 並下載，不上傳資料、不改變目前檢視。
@@ -34,6 +34,8 @@ const props = defineProps<{
   arrowLegend?: { arrows: Arrows; label: string }[]
 }>()
 const show = defineModel<boolean>('show', { required: true })
+// 與 GraphView 相同的副標量測，手機清單沒有畫布時排版結果也與畫面版本一致
+const measure = canvasMeasure()
 
 const state = ref({
   format: 'png' as 'png' | 'svg',
@@ -171,10 +173,11 @@ async function exportImage() {
     iconSvg,
     mask: s.mask,
     arrowLegend: props.arrowLegend,
+    measure,
   }
   const result = isZones.value
     ? renderZonesSvg(selectZones(props.zones!, s.scope === 'viewport' && props.visibleZones ? props.visibleZones() : null), opts)
-    : renderGraphSvg(selectScope(layoutGraph(props.nodes!, props.edges!), s.scope, props.viewport(), props.focus), opts)
+    : renderGraphSvg(selectScope(layoutGraph(props.nodes!, props.edges!, measure), s.scope, props.viewport(), props.focus), opts)
   try {
     const blob = s.format === 'svg' ? new Blob([result.svg], { type: 'image/svg+xml' }) : await toPng(result.svg, result.width, result.height, s.scale)
     download(blob, exportFileName(props.graphName, date, s.format))

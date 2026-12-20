@@ -1,4 +1,18 @@
-import { NODE_HEIGHT, NODE_WIDTH, type LaidOutEdge, type LaidOutNode } from './graphLayout'
+import {
+  KIND_LINE,
+  LABEL_LINE,
+  NODE_PADDING_X,
+  NODE_STRIPE,
+  NODE_WIDTH,
+  SUB_LINE,
+  SUB_WIDTH,
+  estimateSublabel,
+  textWidth,
+  wrapSublabel,
+  type LaidOutEdge,
+  type LaidOutNode,
+  type Measure,
+} from './graphLayout'
 import type { Arrows } from './serviceFlow'
 
 // 關聯圖匯出：在本機把目前的圖資料（已套用篩選）轉成獨立 SVG，PNG 再由同一份 SVG 繪製，兩種格式內容一致。
@@ -13,21 +27,16 @@ export type ExportGraph = { nodes: LaidOutNode[]; edges: LaidOutEdge[]; bounds: 
 const PADDING = 24
 const LABEL_FONT = 11
 
-// 文字寬度估計：全形（中日韓、全形符號）一字一個字級寬，其餘約 0.6 字級。只用於排版留白與標籤底色，不需精確
-export function textWidth(text: string, fontSize: number): number {
-  let width = 0
-  for (const ch of text) width += /[⺀-￯]/.test(ch) ? fontSize : fontSize * 0.6
-  return width
-}
+export { textWidth }
 
-// 連線兩端與標籤位置，與畫面相同：來源右側中點到目標左側中點；平行邊以垂直偏移的二次曲線分開
+// 連線兩端與標籤位置，與畫面相同：來源右側中點到目標左側中點（各依自己的高度）；平行邊以垂直偏移的二次曲線分開
 export function edgeGeometry(edge: LaidOutEdge, byId: Map<string, LaidOutNode>) {
-  const s = byId.get(edge.source)!.position
-  const t = byId.get(edge.target)!.position
-  const sx = s.x + NODE_WIDTH
-  const sy = s.y + NODE_HEIGHT / 2
-  const tx = t.x
-  const ty = t.y + NODE_HEIGHT / 2
+  const source = byId.get(edge.source)!
+  const target = byId.get(edge.target)!
+  const sx = source.position.x + NODE_WIDTH
+  const sy = source.position.y + source.data.height / 2
+  const tx = target.position.x
+  const ty = target.position.y + target.data.height / 2
   if (edge.offset) {
     const dx = tx - sx
     const dy = ty - sy
@@ -54,7 +63,7 @@ function boundsOf(nodes: LaidOutNode[], edges: LaidOutEdge[]): Rect {
     maxX = Math.max(maxX, x + w)
     maxY = Math.max(maxY, y + h)
   }
-  for (const n of nodes) add(n.position.x, n.position.y, NODE_WIDTH, NODE_HEIGHT)
+  for (const n of nodes) add(n.position.x, n.position.y, NODE_WIDTH, n.data.height)
   for (const e of edges) {
     const g = edgeGeometry(e, byId)
     const w = e.label ? textWidth(e.label, LABEL_FONT) + 8 : 0
@@ -70,7 +79,7 @@ export function selectScope(layout: { nodes: LaidOutNode[]; edges: LaidOutEdge[]
   if (scope === 'viewport' && viewport) {
     const rect = { x: -viewport.x / viewport.zoom, y: -viewport.y / viewport.zoom, width: viewport.width / viewport.zoom, height: viewport.height / viewport.zoom }
     const nodes = layout.nodes.filter(
-      (n) => n.position.x < rect.x + rect.width && n.position.x + NODE_WIDTH > rect.x && n.position.y < rect.y + rect.height && n.position.y + NODE_HEIGHT > rect.y,
+      (n) => n.position.x < rect.x + rect.width && n.position.x + NODE_WIDTH > rect.x && n.position.y < rect.y + rect.height && n.position.y + n.data.height > rect.y,
     )
     const ids = new Set(nodes.map((n) => n.id))
     return { nodes, edges: layout.edges.filter((e) => ids.has(e.source) && ids.has(e.target)), bounds: rect }
@@ -119,11 +128,22 @@ export function maskText(text: string): string {
     .replace(IPV4, (_m, a: string, b: string, c: string) => `${a}.${b}.${c}.xxx`)
 }
 
-// 產生遮蔽後的輸出副本：節點與連線的文字都處理，原始圖資料不動
-export function maskGraph(graph: ExportGraph): ExportGraph {
+// 遮蔽後的副標分行：先遮蔽完整原文再重新分行，不沿用原文的行（位址可能跨行，逐行遮蔽會漏掉）。
+// 位置與高度不變，遮蔽文字變寬多出的行併入最後一行，繪製時再限制寬度
+function maskLines(sublabel: string, maxLines: number, measure: Measure): string[] {
+  const lines = wrapSublabel(maskText(sublabel), measure)
+  return lines.length <= maxLines ? lines : [...lines.slice(0, maxLines - 1), lines.slice(maxLines - 1).join('')]
+}
+
+// 產生遮蔽後的輸出副本：節點與連線的文字都處理，原始圖資料不動；measure 須與排版相同
+export function maskGraph(graph: ExportGraph, measure: Measure = estimateSublabel): ExportGraph {
   return {
     bounds: graph.bounds,
-    nodes: graph.nodes.map((n) => ({ ...n, data: { ...n.data, label: maskText(n.data.label), sublabel: n.data.sublabel === null ? null : maskText(n.data.sublabel) } })),
+    nodes: graph.nodes.map((n) => {
+      const sublabel = n.data.sublabel === null ? null : maskText(n.data.sublabel)
+      const sublabelLines = n.data.sublabel === null ? [] : maskLines(n.data.sublabel, n.data.sublabelLines.length, measure)
+      return { ...n, data: { ...n.data, label: maskText(n.data.label), sublabel, sublabelLines } }
+    }),
     edges: graph.edges.map((e) => ({ ...e, label: e.label === undefined ? undefined : maskText(e.label) })),
   }
 }
@@ -150,6 +170,8 @@ export type SvgOptions = {
   mask: boolean
   // 服務依賴圖的箭頭圖例（說明目前模式下箭頭的意義）；其他圖不需要
   arrowLegend?: { arrows: Arrows; label: string }[]
+  // 副標量寬函數，須與排版時相同；遮蔽後重新分行使用
+  measure?: Measure
 }
 
 export const SEMANTIC_LABELS: Record<string, string> = {
@@ -253,7 +275,8 @@ function wrap(width: number, height: number, opts: SvgOptions, body: string): st
 // 節點圖轉成獨立 SVG：節點、圖示、文字、連線、箭頭與標籤都是向量圖元，不引用外部資源或點陣截圖；
 // 識別碼重新編號（不沿用節點 id），也不輸出連結。遮蔽在量測與繪製前套用到輸出副本。
 export function renderGraphSvg(source: ExportGraph, opts: SvgOptions): { svg: string; width: number; height: number } {
-  const graph = opts.mask ? maskGraph(source) : source
+  const measure = opts.measure ?? estimateSublabel
+  const graph = opts.mask ? maskGraph(source, measure) : source
   const c = opts.colors
   const title = opts.title && opts.mask ? maskText(opts.title) : opts.title
   const o = { ...opts, title }
@@ -300,20 +323,33 @@ export function renderGraphSvg(source: ExportGraph, opts: SvgOptions): { svg: st
       return out
     })
     .join('')
+  // 文字位置與畫面相同：內容區（種類、名稱、各行副標）在外框內垂直置中，每列以行高中線對齊文字中線
   const nodesSvg = graph.nodes
     .map((n) => {
       const { x, y } = n.position
       const d = n.data
+      const h = d.height
       const urlKind = d.kind === 'url' || d.kind === 'hostname'
       const icon = d.icon ? opts.iconSvg(d.icon) : null
-      const kindX = icon ? x + 30 : x + 12
+      const left = x + NODE_STRIPE + NODE_PADDING_X
+      const kindX = icon ? left + 18 : left
+      const top = y + (h - (KIND_LINE + LABEL_LINE + SUB_LINE * d.sublabelLines.length)) / 2
+      const subs = d.sublabelLines
+        .map((line, i) => {
+          // 遮蔽或字型差異讓單行超過可用寬度時壓縮字距，維持原外框與行數
+          const squeeze = measure(line) > SUB_WIDTH ? ` textLength="${SUB_WIDTH}" lengthAdjust="spacingAndGlyphs"` : ''
+          return `<text x="${left}" y="${top + KIND_LINE + LABEL_LINE + SUB_LINE * i + SUB_LINE / 2}" dominant-baseline="central" font-size="12" fill="${c.inkSoft}" xml:space="preserve"${squeeze}>${esc(line)}</text>`
+        })
+        .join('')
+      // 每個節點一個群組，外框、色條與文字一起，方便檢視與後製
       return (
-        `<rect x="${x}" y="${y}" width="${NODE_WIDTH}" height="${NODE_HEIGHT}" rx="6" fill="${urlKind ? c.tapeWash : c.panel}" stroke="${c.line}"/>` +
-        `<rect x="${x}" y="${y}" width="4" height="${NODE_HEIGHT}" rx="2" fill="${kindColor(d.kind, c)}"/>` +
-        (icon ? `<svg x="${x + 12}" y="${y + 7}" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c.inkSoft}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>` : '') +
-        `<text x="${kindX}" y="${y + 18}" font-size="12" fill="${c.inkSoft}">${esc(opts.kindLabels[d.kind] ?? d.kind)}</text>` +
-        `<text x="${x + 12}" y="${y + 34}" font-size="13" font-weight="600" fill="${c.ink}">${esc(fit(d.label, 13, NODE_WIDTH - 20))}</text>` +
-        (d.sublabel ? `<text x="${x + 12}" y="${y + 49}" font-size="12" fill="${c.inkSoft}">${esc(fit(d.sublabel, 12, NODE_WIDTH - 20))}</text>` : '')
+        `<g><rect x="${x}" y="${y}" width="${NODE_WIDTH}" height="${h}" rx="6" fill="${urlKind ? c.tapeWash : c.panel}" stroke="${c.line}"/>` +
+        `<rect x="${x}" y="${y}" width="${NODE_STRIPE}" height="${h}" rx="2" fill="${kindColor(d.kind, c)}"/>` +
+        (icon ? `<svg x="${left}" y="${top + KIND_LINE / 2 - 7}" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c.inkSoft}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icon}</svg>` : '') +
+        `<text x="${kindX}" y="${top + KIND_LINE / 2}" dominant-baseline="central" font-size="12" fill="${c.inkSoft}">${esc(opts.kindLabels[d.kind] ?? d.kind)}</text>` +
+        `<text x="${left}" y="${top + KIND_LINE + LABEL_LINE / 2}" dominant-baseline="central" font-size="13" font-weight="600" fill="${c.ink}">${esc(fit(d.label, 13, SUB_WIDTH))}</text>` +
+        subs +
+        '</g>'
       )
     })
     .join('')
