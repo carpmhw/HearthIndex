@@ -167,6 +167,38 @@ test('名稱自動編號超長時留空並提示，自行命名後可新增', as
   await expect(page.getByRole('heading', { name: '複製-長名稱副本' })).toBeVisible()
 })
 
+test('來源 ID 為 0 時不顯示一般新增表單', async ({ page }) => {
+  await page.goto('/devices/0/duplicate')
+  await expect(page.getByRole('alert')).toContainText('找不到來源設備')
+  await expect(page.getByRole('heading', { name: '複製設備' })).toBeVisible()
+  await expect(nameInput(page)).toHaveCount(0)
+  await expect(page.getByTestId('form-actions')).toHaveCount(0)
+  await page.getByRole('button', { name: '返回設備清單' }).click()
+  await expect(page).toHaveURL('/devices')
+})
+
+test('來源 ID 重用後拒絕舊表單，保留名稱與網卡勾選', async ({ page }) => {
+  const type_id = await typeId(page, 'IoT')
+  const source = await apiPost(page, '/api/devices', { name: '複製-原設備', type_id })
+  const path = `/api/devices/${source.id}`
+  await apiPost(page, `${path}/interfaces`, { label: '原網卡', connection_type: 'wired' })
+  await openDuplicate(page, source.id)
+  await nameInput(page).fill('複製-保留輸入')
+  await copyNics(page).check()
+  expect((await page.request.delete(path)).status()).toBe(204)
+  const replacement = await apiPost(page, '/api/devices', { name: '複製-替代設備', type_id })
+  expect(replacement.id).toBe(source.id)
+  await apiPost(page, `${path}/interfaces`, { label: '其他網卡', connection_type: 'wired' })
+  const before = await count(page)
+  const response = page.waitForResponse(`**${path}/duplicate*`)
+  await page.getByRole('button', { name: '新增並繼續複製' }).click()
+  expect((await response).status()).toBe(404)
+  await expect(page.getByRole('alert')).toContainText('找不到來源設備')
+  await expect(nameInput(page)).toHaveValue('複製-保留輸入')
+  await expect(copyNics(page)).toBeChecked()
+  expect(await count(page)).toBe(before)
+})
+
 test('來源已刪除：開啟時顯示找不到來源，送出時保留已填資料', async ({ page }) => {
   const temp = (await apiPost(page, '/api/devices', { name: '複製-暫時來源', type_id: await typeId(page, 'IoT') })).id
   await openDuplicate(page, temp)

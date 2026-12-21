@@ -58,6 +58,25 @@ def test_missing_source_is_404_and_creates_nothing(client):
     assert len(client.get("/api/devices", params={"include_inactive": True}).json()) == before
 
 
+@pytest.mark.parametrize("copy_interfaces", [False, True])
+def test_reused_source_id_rejects_stale_form(client, copy_interfaces):
+    source = make_device(client, "原設備", "IoT")
+    path = f"/api/devices/{source['id']}"
+    assert client.delete(path).status_code == 204
+    replacement = make_device(client, "替代設備", "IoT")
+    assert replacement["id"] == source["id"]
+    make_interface(client, replacement["id"], label="其他網卡", connection_type="wired")
+    before = client.get(path).json()
+    response = client.post(
+        f"{path}/duplicate",
+        params={"source_created_at": source["created_at"], "copy_interfaces": copy_interfaces},
+        json={"name": "原設備-02", "type_id": source["type_id"]},
+    )
+    assert response.status_code == 404
+    assert len(client.get("/api/devices", params={"include_inactive": True}).json()) == 1
+    assert client.get(path).json() == before
+
+
 def test_invalid_body_is_422_and_creates_nothing(client):
     source = _source_with_interfaces(client)
     before = len(client.get("/api/devices", params={"include_inactive": True}).json())

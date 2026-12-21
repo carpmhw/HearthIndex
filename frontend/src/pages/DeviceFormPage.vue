@@ -124,7 +124,7 @@ onMounted(async () => {
   allDevices.value = devices
   locations.value = locs
   if (props.id) await loadDevice(props.id)
-  if (props.sourceId) await loadSource(props.sourceId)
+  if (props.sourceId !== undefined) await loadSource(props.sourceId)
   loading.value = false
 })
 
@@ -133,7 +133,7 @@ onMounted(async () => {
 watch(
   () => props.sourceId,
   async (id) => {
-    if (!id || id === source.value?.id) return
+    if (id === undefined || id === source.value?.id) return
     copyInterfaces.value = false
     loading.value = true
     await loadSource(id)
@@ -270,7 +270,10 @@ async function save(thenNext = false) {
       : source.value
         ? await unwrap(
             api.POST('/api/devices/{device_id}/duplicate', {
-              params: { path: { device_id: source.value.id }, query: { copy_interfaces: copyInterfaces.value } },
+              params: {
+                path: { device_id: source.value.id },
+                query: { copy_interfaces: copyInterfaces.value, source_created_at: source.value.created_at },
+              },
               body,
             }),
           )
@@ -322,7 +325,7 @@ function cancel() {
   <div class="stack">
     <DeviceSequenceNav v-if="id" :device-id="id" />
     <div class="page-head">
-      <h1 class="page-title">{{ id ? '編輯設備' : sourceId ? '複製設備' : '新增設備' }}</h1>
+      <h1 class="page-title">{{ id ? '編輯設備' : sourceId !== undefined ? '複製設備' : '新增設備' }}</h1>
     </div>
     <NSkeleton v-if="loading" text :repeat="8" />
     <div v-if="!loading && sourceMissing" class="panel source-alert" role="alert">
@@ -332,7 +335,7 @@ function cancel() {
     <p v-if="!loading && source" class="muted" data-testid="duplicate-source">
       來源：<RouterLink :to="`/devices/${source.id}`">{{ source.name }}</RouterLink>。按下新增才會建立設備；請檢查備註與專屬欄位是否含只屬於來源的資訊。
     </p>
-    <form v-if="!loading && (!sourceId || source)" class="panel device-form" @submit.prevent="save()">
+    <form v-if="!loading && (sourceId === undefined || source)" class="panel device-form" @submit.prevent="save()">
       <NForm label-placement="top">
         <!-- 分組順序與新增、編輯相同；手機預設收合購買與保固、類型屬性與其他資訊 -->
         <FormGroup id="fg-basic" title="基本資料">
