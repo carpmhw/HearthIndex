@@ -24,6 +24,8 @@ export const router = createRouter({
         { path: 'devices/pending', component: () => import('./pages/PendingPage.vue'), meta: { title: '待補資料' } },
         { path: 'devices/new', component: () => import('./pages/DeviceFormPage.vue'), meta: { title: '新增設備' } },
         { path: 'devices/:id(\\d+)', component: () => import('./pages/DeviceDetailPage.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '設備詳細' } },
+        // 複製設備：sourceId 是來源，不是編輯對象；新設備只在送出時建立
+        { path: 'devices/:sourceId(\\d+)/duplicate', component: () => import('./pages/DeviceFormPage.vue'), props: (r) => ({ sourceId: Number(r.params.sourceId) }), meta: { title: '複製設備' } },
         { path: 'devices/:id(\\d+)/edit', component: () => import('./pages/DeviceFormPage.vue'), props: (r) => ({ id: Number(r.params.id) }), meta: { title: '編輯設備' } },
         { path: 'networks', component: () => import('./pages/NetworksPage.vue'), meta: { title: '網段與 IP' } },
         { path: 'discovered', component: () => import('./pages/DiscoveredPage.vue'), meta: { title: '待確認設備' } },

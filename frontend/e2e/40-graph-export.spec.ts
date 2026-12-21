@@ -152,7 +152,7 @@ test('目前視野與聚焦範圍', async ({ page }) => {
   // 窄畫布的可讀視野只看得到部分節點（至少一個完整可見）
   await page.setViewportSize({ width: 360, height: 760 })
   await page.goto('/graphs/dependencies')
-  const nodeCount = (svg: string) => (svg.match(/height="56" rx="6"/g) ?? []).length
+  const nodeCount = (svg: string) => (svg.match(/height="\d+" rx="6"/g) ?? []).length
   const full = nodeCount(await text(await exportAs(page, { format: 'SVG（向量）' })))
   await page.getByRole('button', { name: '重設縮放' }).click()
   const view = nodeCount(await text(await exportAs(page, { format: 'SVG（向量）', extra: () => choose(page, '目前視野') })))

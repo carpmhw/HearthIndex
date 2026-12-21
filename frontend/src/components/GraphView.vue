@@ -8,7 +8,7 @@ import { NButton, NSelect } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DeviceIcon from './DeviceIcon.vue'
 import { useIsMobile } from '../composables/useIsMobile'
-import { NODE_HEIGHT, NODE_WIDTH, layoutGraph, type GraphEdgeIn, type GraphNodeIn } from '../utils/graphLayout'
+import { NODE_WIDTH, canvasMeasure, layoutGraph, type GraphEdgeIn, type GraphNodeIn } from '../utils/graphLayout'
 
 // 共用關聯圖：自動排版、可縮放平移，節點是前往對應詳細頁的連結（點擊與鍵盤 Enter 共用）。
 // focus 為聚焦的節點 id（由父層持有，換圖時由父層清除）；聚焦只改變強調樣式，不改資料範圍、不攔截點擊跳轉。
@@ -16,7 +16,9 @@ import { NODE_HEIGHT, NODE_WIDTH, layoutGraph, type GraphEdgeIn, type GraphNodeI
 const props = defineProps<{ nodes: GraphNodeIn[]; edges: GraphEdgeIn[]; focus: string | null; flowMode?: boolean }>()
 const emit = defineEmits<{ 'update:focus': [value: string | null] }>()
 const isMobile = useIsMobile()
-const layout = computed(() => layoutGraph(props.nodes, props.edges))
+// 副標以畫布量測後分行，節點高度與畫面一致；匯出對話框用同一套量測
+const measure = canvasMeasure()
+const layout = computed(() => layoutGraph(props.nodes, props.edges, measure))
 const container = ref<HTMLElement | null>(null)
 let flow: VueFlowStore | null = null
 
@@ -57,7 +59,7 @@ function readableView() {
   const targets = new Set(props.edges.map((e) => e.target))
   const root = layout.value.nodes.find((n) => !targets.has(n.id)) ?? layout.value.nodes[0]
   if (!root) return
-  flow.setViewport({ x: 16 - root.position.x, y: container.value.clientHeight / 2 - root.position.y - NODE_HEIGHT / 2, zoom: 1 })
+  flow.setViewport({ x: 16 - root.position.x, y: container.value.clientHeight / 2 - root.position.y - root.data.height / 2, zoom: 1 })
 }
 
 // VueFlow 依節點組合重建時會再次觸發，因此換圖也回到自動模式
@@ -110,7 +112,7 @@ onBeforeUnmount(() => {
 })
 
 // 鍵盤焦點移到節點連結時，只平移（維持倍率）讓節點完整進入畫布；已在畫面內就不動，也不切換視野模式。
-// 以排版座標與目前視野計算，不受瀏覽器聚焦時的捲動影響
+// 以排版座標與各節點高度計算，不受瀏覽器聚焦時的捲動影響；高於畫布的節點置中後仍只能顯示中段
 function onFocusIn(event: FocusEvent) {
   const id = (event.target as HTMLElement).closest<HTMLElement>('.vue-flow__node')?.dataset.id
   const node = layout.value.nodes.find((n) => n.id === id)
@@ -119,8 +121,9 @@ function onFocusIn(event: FocusEvent) {
   const { width, height } = flow.dimensions.value
   const left = node.position.x * zoom + x
   const top = node.position.y * zoom + y
-  if (left >= 0 && top >= 0 && left + NODE_WIDTH * zoom <= width && top + NODE_HEIGHT * zoom <= height) return
-  flow.setCenter(node.position.x + NODE_WIDTH / 2, node.position.y + NODE_HEIGHT / 2, { zoom })
+  const h = node.data.height
+  if (left >= 0 && top >= 0 && left + NODE_WIDTH * zoom <= width && top + h * zoom <= height) return
+  flow.setCenter(node.position.x + NODE_WIDTH / 2, node.position.y + h / 2, { zoom })
 }
 
 // 瀏覽器把焦點元素捲入畫面時也會捲動 overflow: hidden 的畫布容器，造成節點與連線錯位；一律歸零，改由視野平移呈現
@@ -241,13 +244,15 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
             :to="data.link"
             class="node"
             :class="`k-${data.kind}`"
+            :style="{ height: `${data.height}px` }"
             data-testid="graph-node"
             :title="`前往 ${data.label}`"
             :aria-label="`${KIND_LABELS[data.kind] ?? data.kind} ${data.label}${data.sublabel ? `，${data.sublabel}` : ''}：前往詳細頁`"
           >
             <span class="kind"><DeviceIcon v-if="data.icon" :icon="data.icon" :size="14" />{{ KIND_LABELS[data.kind] }}</span>
             <span class="label">{{ data.label }}</span>
-            <span v-if="data.sublabel" class="sub">{{ data.sublabel }}</span>
+            <!-- 副標依排版結果逐行顯示，不交給瀏覽器自動換行，畫面高度才會與排版相同 -->
+            <span v-for="(line, i) in data.sublabelLines" :key="i" class="sub">{{ line }}</span>
           </RouterLink>
           <Handle type="source" :position="Position.Right" />
         </template>
@@ -353,8 +358,8 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
 }
 
 .node {
+  /* 尺寸與 graphLayout.ts 的節點盒模型一致：高度由排版給定，各列行高固定為整數 px */
   width: 190px;
-  min-height: 56px;
   padding: 6px 10px;
   display: flex;
   flex-direction: column;
@@ -381,10 +386,12 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
   align-items: center;
   gap: 4px;
   font-size: 12px;
+  line-height: 16px;
   color: var(--ink-soft);
 }
 
 .label {
+  line-height: 17px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -393,6 +400,10 @@ const focusOptions = computed(() => props.nodes.map((n) => ({ label: `${n.label}
 
 .sub {
   font-size: 12px;
+  line-height: 16px;
+  /* 空白列沒有文字行盒，仍須與匯出圖片保留相同的行距。 */
+  min-height: 1lh;
+  white-space: pre;
   color: var(--ink-soft);
 }
 

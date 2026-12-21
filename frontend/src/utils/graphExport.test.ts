@@ -61,11 +61,11 @@ describe('匯出範圍', () => {
     const full = selectScope(layout, 'full', null, null)
     expect(full.nodes).toHaveLength(4)
     expect(full.edges).toHaveLength(3)
-    for (const p of Object.values(pos)) {
+    for (const { position: p, data } of layout.nodes) {
       expect(p.x).toBeGreaterThanOrEqual(full.bounds.x)
       expect(p.y).toBeGreaterThanOrEqual(full.bounds.y)
       expect(p.x + NODE_WIDTH).toBeLessThanOrEqual(full.bounds.x + full.bounds.width)
-      expect(p.y + NODE_HEIGHT).toBeLessThanOrEqual(full.bounds.y + full.bounds.height)
+      expect(p.y + data.height).toBeLessThanOrEqual(full.bounds.y + full.bounds.height)
     }
   })
 
@@ -276,5 +276,99 @@ describe('服務依賴圖的資料流向匯出', () => {
     expect(svg).not.toContain('192.168.50.21')
     expect(pathOf(svg, laid, 'dep:3').tag).toContain('marker-start=')
     expect(pathOf(svg, laid, 'dep:4').tag).not.toContain('marker-')
+  })
+})
+
+describe('多行節點匯出', () => {
+  it('手動換行與空行在原文及遮蔽圖中都保留垂直間距', () => {
+    const graph = layoutGraph([{ id: 'a', label: '主機', kind: 'device', link: '/', sublabel: '甲\r\n\n乙' }], [])
+    for (const mask of [false, true]) {
+      const { svg } = renderGraphSvg(selectScope(graph, 'full', null, null), options({ mask }))
+      const rows = [...svg.matchAll(/<text [^>]*y="([^"]+)"[^>]*xml:space="preserve"[^>]*>(.*?)<\/text>/g)]
+      expect(rows.map((m) => m[2])).toEqual(['甲', '', '乙'])
+      expect(Number(rows[2][1]) - Number(rows[0][1])).toBe(32)
+    }
+  })
+
+  // 固定字寬：每字 7px，副標一行最多 23 字
+  const measure = (text: string) => [...text].length * 7
+  const FOUR = 'Port 8000→8000/TCP、8388→8388/TCP、8388→8388/UDP、9999→9999/TCP'
+  const CROSS = 'proxy http://192.168.50.210:3000/'
+  const multi = layoutGraph(
+    [
+      { id: 'url:1', kind: 'url', label: '入口', link: '/a' },
+      { id: 'service:2', kind: 'service', label: 'gluetun', sublabel: FOUR, link: '/b' },
+      { id: 'service:3', kind: 'service', label: 'metatube', sublabel: CROSS, link: '/c' },
+      { id: 'device:4', kind: 'device', label: '主機', sublabel: '虛擬機', link: '/d' },
+    ],
+    [
+      { id: 'a', source: 'url:1', target: 'service:2' },
+      { id: 'b', source: 'service:2', target: 'device:4' },
+      { id: 'c', source: 'service:3', target: 'device:4' },
+    ],
+    measure,
+  )
+  const byId = new Map(multi.nodes.map((n) => [n.id, n]))
+  const gluetun = byId.get('service:2')!
+  const opts = (extra: Partial<SvgOptions> = {}) => options({ measure, ...extra })
+  const inside = (bounds: { y: number; height: number }, id: string) => {
+    const n = byId.get(id)!
+    expect(n.position.y).toBeGreaterThanOrEqual(bounds.y)
+    expect(n.position.y + n.data.height).toBeLessThanOrEqual(bounds.y + bounds.height)
+  }
+
+  it('完整圖：範圍容納各節點高度，四筆映射逐行輸出，外框與色條同高', () => {
+    const full = selectScope(multi, 'full', null, null)
+    for (const id of byId.keys()) inside(full.bounds, id)
+    const { svg } = renderGraphSvg(full, opts())
+    for (const line of gluetun.data.sublabelLines) expect(svg).toContain(`>${line}</text>`)
+    expect(gluetun.data.sublabelLines).toHaveLength(4)
+    const { x, y } = gluetun.position
+    expect(svg).toContain(`<rect x="${x}" y="${y}" width="${NODE_WIDTH}" height="${gluetun.data.height}"`)
+    expect(svg).toContain(`<rect x="${x}" y="${y}" width="4" height="${gluetun.data.height}"`)
+  })
+
+  it('連線兩端各自接在節點側邊的垂直中心', () => {
+    const url = byId.get('url:1')!
+    const host = byId.get('device:4')!
+    const into = edgeGeometry(multi.edges.find((e) => e.id === 'a')!, byId).path
+    expect(into.startsWith(`M ${url.position.x + NODE_WIDTH},${url.position.y + url.data.height / 2}`)).toBe(true)
+    expect(into.endsWith(` ${gluetun.position.x},${gluetun.position.y + gluetun.data.height / 2}`)).toBe(true)
+    const out = edgeGeometry(multi.edges.find((e) => e.id === 'b')!, byId).path
+    expect(out.startsWith(`M ${gluetun.position.x + NODE_WIDTH},${gluetun.position.y + gluetun.data.height / 2}`)).toBe(true)
+    expect(out.endsWith(` ${host.position.x},${host.position.y + host.data.height / 2}`)).toBe(true)
+  })
+
+  it('聚焦範圍容納多行節點的最後一行', () => {
+    const focused = selectScope(multi, 'focus', null, 'service:2')
+    expect(focused.nodes.map((n) => n.id).sort()).toEqual(['device:4', 'service:2', 'url:1'])
+    for (const id of ['url:1', 'service:2', 'device:4']) inside(focused.bounds, id)
+  })
+
+  it('目前視野只與多行節點下半部相交時仍包含該節點，邊界維持可見範圍', () => {
+    const { x, y } = gluetun.position
+    // 視野上緣在節點頂端下方 70px（超過最小高度 56），只看得到後幾行
+    const viewport = { x: -(x - 10), y: -(y + 70), zoom: 1, width: 300, height: 60 }
+    const scoped = selectScope(multi, 'viewport', viewport, null)
+    expect(scoped.nodes.map((n) => n.id)).toContain('service:2')
+    expect(scoped.bounds).toEqual({ x: x - 10, y: y + 70, width: 300, height: 60 })
+  })
+
+  it('遮蔽在分行前套用：跨行位址不外洩，行數與高度不變，來源不動', () => {
+    const full = selectScope(multi, 'full', null, null)
+    const metatube = byId.get('service:3')!
+    // 原文分行時位址被拆在兩行
+    expect(metatube.data.sublabelLines.length).toBeGreaterThan(1)
+    expect(metatube.data.sublabelLines.some((l) => l.includes('192.168.50.210'))).toBe(false)
+    const before = JSON.stringify(full)
+    const masked = maskGraph(full, measure).nodes.find((n) => n.id === 'service:3')!
+    expect(JSON.stringify(full)).toBe(before)
+    expect(masked.data.sublabelLines.join('')).toBe(maskText(CROSS))
+    expect(masked.data.sublabelLines.length).toBeLessThanOrEqual(metatube.data.sublabelLines.length)
+    expect(masked.data.height).toBe(metatube.data.height)
+    expect(masked.position).toEqual(metatube.position)
+    const { svg } = renderGraphSvg(full, opts({ mask: true }))
+    for (const value of ['192.168.50.210', '.210:3000']) expect(svg).not.toContain(value)
+    for (const line of masked.data.sublabelLines) expect(svg).toContain(`${line}</text>`)
   })
 })

@@ -64,3 +64,67 @@ describe('平行邊與連線語意', () => {
     expect(edge.offset).toBe(0)
   })
 })
+
+describe('多行節點排版', () => {
+  // 固定字寬：每字 7px，副標可用 165px，一行最多 23 字
+  const measure = (text: string) => [...text].length * 7
+  const FOUR = 'Port 8000→8000/TCP、8388→8388/TCP、8388→8388/UDP、9999→9999/TCP'
+  const TWO = 'Port 8642→8642/TCP、9119→9119/TCP'
+  const LONG = 'a'.repeat(50)
+  const hostNodes = [
+    { id: 'device:1', kind: 'device', label: '主機', link: '/devices/1' },
+    { id: 'service:none', kind: 'service', label: '無副標', link: '/services/0' },
+    { id: 'service:one', kind: 'service', label: 'Portainer', sublabel: 'Port 9000', link: '/services/1' },
+    { id: 'service:two', kind: 'service', label: 'Hermes Agent', sublabel: TWO, link: '/services/2' },
+    { id: 'service:four', kind: 'service', label: 'gluetun', sublabel: FOUR, link: '/services/4' },
+    { id: 'service:long', kind: 'service', label: '超長單項', sublabel: LONG, link: '/services/5' },
+    { id: 'service:four2', kind: 'service', label: 'metatube', sublabel: FOUR, link: '/services/6' },
+  ]
+  const hostEdges = hostNodes.slice(1).map((n) => ({ source: 'device:1', target: n.id }))
+  const result = layoutGraph(hostNodes, hostEdges, measure)
+  const byId = Object.fromEntries(result.nodes.map((n) => [n.id, n]))
+
+  it('副標依「、」與字寬分行，串接後還原原文且每行不超過 165px', () => {
+    expect(byId['service:four'].data.sublabelLines).toEqual(['Port 8000→8000/TCP、', '8388→8388/TCP、', '8388→8388/UDP、', '9999→9999/TCP'])
+    expect(byId['service:long'].data.sublabelLines).toEqual(['a'.repeat(23), 'a'.repeat(23), 'a'.repeat(4)])
+    for (const n of result.nodes) {
+      const lines = n.data.sublabelLines
+      expect(lines.join('')).toBe(n.data.sublabel ?? '')
+      for (const line of lines) expect(measure(line)).toBeLessThanOrEqual(165)
+    }
+    expect(byId['service:none'].data.sublabelLines).toEqual([])
+  })
+
+  it('手動換行保留空行，每一段仍依可用寬度分行', () => {
+    const sublabel = `甲\r\n\n${'a'.repeat(24)}\r乙\n`
+    const [n] = layoutGraph([{ ...hostNodes[0], sublabel }], [], measure).nodes
+    expect(n.data.sublabel).toBe(sublabel)
+    expect(n.data.sublabelLines).toEqual(['甲', '', 'a'.repeat(23), 'a', '乙', ''])
+    expect(n.data.height).toBe(143)
+  })
+
+  it('高度依行數計算，無副標至少 56px', () => {
+    expect(byId['service:none'].data.height).toBeGreaterThanOrEqual(56)
+    expect(byId['device:1'].data.height).toBeGreaterThanOrEqual(56)
+    for (const n of result.nodes) expect(n.data.height).toBeGreaterThanOrEqual(14 + 16 + 17 + 16 * n.data.sublabelLines.length)
+    expect(byId['service:four'].data.height).toBeGreaterThan(byId['service:one'].data.height)
+  })
+
+  it('同欄相鄰節點外框至少相隔 24px', () => {
+    const columns = new Map<number, typeof result.nodes>()
+    for (const n of result.nodes) columns.set(n.position.x, [...(columns.get(n.position.x) ?? []), n])
+    const services = columns.get(byId['service:four'].position.x)!
+    expect(services).toHaveLength(6)
+    services.sort((a, b) => a.position.y - b.position.y)
+    for (let i = 1; i < services.length; i++) {
+      const prev = services[i - 1]
+      expect(services[i].position.y - (prev.position.y + prev.data.height)).toBeGreaterThanOrEqual(24)
+    }
+  })
+
+  it('未提供量寬函數時仍可排版（估計字寬）', () => {
+    const [n] = layoutGraph([{ id: 'service:x', kind: 'service', label: 'x', sublabel: FOUR, link: '/' }], []).nodes
+    expect(n.data.sublabelLines.join('')).toBe(FOUR)
+    expect(n.data.sublabelLines.length).toBeGreaterThan(1)
+  })
+})

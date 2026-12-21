@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -221,6 +222,29 @@ def get_device(device_id: int, db: DbSession) -> DeviceDetailOut:
 def create_device(body: DeviceIn, db: DbSession) -> DeviceDetailOut:
     device = Device()
     apply_device_input(db, device, body)
+    db.add(device)
+    db.commit()
+    return device_detail(db, load_device(db, device.id))
+
+
+# 以既有設備為來源新增一台：本文是使用者確認過的完整欄位，沿用一般新增的驗證；
+# 勾選 copy_interfaces 時一併建立網卡結構。設備與網卡只提交一次，任一寫入失敗全部撤銷，來源不受影響。
+@router.post("/{device_id}/duplicate", response_model=DeviceDetailOut, status_code=201)
+def duplicate_device(
+    device_id: int,
+    body: DeviceIn,
+    db: DbSession,
+    copy_interfaces: bool = False,
+    source_created_at: datetime | None = None,
+) -> DeviceDetailOut:
+    source = load_device(db, device_id)
+    # SQLite 可能重用已刪除的 ID。比對開表時的建立時間，仍允許同一台設備更新網卡。
+    if source_created_at is not None and source.created_at != source_created_at:
+        raise not_found("設備")
+    device = Device()
+    apply_device_input(db, device, body)
+    if copy_interfaces:
+        device.interfaces = device_service.interface_structure(source)
     db.add(device)
     db.commit()
     return device_detail(db, load_device(db, device.id))

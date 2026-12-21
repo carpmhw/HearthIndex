@@ -295,6 +295,7 @@ function deleteAssignment(target: Assignment) {
       </div>
       <div class="head-actions">
         <NButton @click="router.push(`/devices/${device.id}/edit`)">編輯</NButton>
+        <NButton @click="router.push(`/devices/${device.id}/duplicate`)">複製設備</NButton>
         <NPopover trigger="manual" :show="moreOpen" placement="bottom-end" :show-arrow="false" @clickoutside="moreOpen = false">
           <template #trigger>
             <NButton id="device-more" aria-haspopup="menu" :aria-expanded="moreOpen" aria-controls="device-more-menu" @click="moreOpen ? (moreOpen = false) : openMore()">
