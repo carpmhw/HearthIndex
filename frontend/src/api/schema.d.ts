@@ -213,6 +213,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/batch/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Batch */
+        post: operations["preview_batch_api_devices_batch_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/batch/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Batch */
+        post: operations["apply_batch_api_devices_batch_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices/{device_id}": {
         parameters: {
             query?: never;
@@ -1653,6 +1687,67 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /** BatchApplied */
+        BatchApplied: {
+            /** Updated */
+            updated: number;
+        };
+        /** BatchApplyTarget */
+        BatchApplyTarget: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Before */
+            before: components["schemas"]["BatchPower"] | string | null;
+        };
+        /** BatchPower */
+        BatchPower: {
+            /**
+             * Power Supply
+             * @enum {string}
+             */
+            power_supply: "ups" | "mains" | "battery" | "unknown";
+            /** Power Source Id */
+            power_source_id: number | null;
+            /** Power Source Name */
+            power_source_name?: string | null;
+        };
+        /** BatchRow */
+        BatchRow: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string | null;
+            /** Before */
+            before: components["schemas"]["BatchPower"] | string | null;
+            /** After */
+            after: components["schemas"]["BatchPower"] | string | null;
+            /** Changed */
+            changed: boolean;
+            /** Errors */
+            errors: components["schemas"]["BatchRowError"][];
+        };
+        /** BatchRowError */
+        BatchRowError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** BatchTarget */
+        BatchTarget: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** BindIn */
         BindIn: {
             /** Device Id */
@@ -2794,6 +2889,30 @@ export interface components {
              */
             default_flow: "forward" | "reverse" | "both" | "none";
         };
+        /** LocationBatch[BatchApplyTarget] */
+        LocationBatch_BatchApplyTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchApplyTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "location";
+            /** Value */
+            value: string | null;
+        };
+        /** LocationBatch[BatchTarget] */
+        LocationBatch_BatchTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "location";
+            /** Value */
+            value: string | null;
+        };
         /** LocationIn */
         LocationIn: {
             /** Path */
@@ -3513,6 +3632,36 @@ export interface components {
              */
             created_at: string;
         };
+        /** StatusBatch[BatchApplyTarget] */
+        StatusBatch_BatchApplyTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchApplyTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "status";
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "active" | "idle" | "retired" | "transferred";
+        };
+        /** StatusBatch[BatchTarget] */
+        StatusBatch_BatchTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "status";
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "active" | "idle" | "retired" | "transferred";
+        };
         /** TargetOut */
         TargetOut: {
             /** Url */
@@ -3618,6 +3767,30 @@ export interface components {
             auto_renew: boolean;
             /** Link */
             link: string;
+        };
+        /** UpsBatch[BatchApplyTarget] */
+        UpsBatch_BatchApplyTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchApplyTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "ups";
+            /** Value */
+            value: number;
+        };
+        /** UpsBatch[BatchTarget] */
+        UpsBatch_BatchTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "ups";
+            /** Value */
+            value: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -4158,6 +4331,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PendingDevice"][];
+                };
+            };
+        };
+    };
+    preview_batch_api_devices_batch_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationBatch_BatchTarget_"] | components["schemas"]["UpsBatch_BatchTarget_"] | components["schemas"]["StatusBatch_BatchTarget_"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_batch_api_devices_batch_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationBatch_BatchApplyTarget_"] | components["schemas"]["UpsBatch_BatchApplyTarget_"] | components["schemas"]["StatusBatch_BatchApplyTarget_"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchApplied"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

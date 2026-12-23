@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { NButton, NDataTable, NInput, NSelect, NSkeleton, NSwitch, NTag, type DataTableColumns } from 'naive-ui'
+import { NButton, NCheckbox, NDataTable, NInput, NSelect, NSkeleton, NSwitch, NTag, type DataTableColumns } from 'naive-ui'
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../api/client'
+import DeviceBatchDialog from '../components/DeviceBatchDialog.vue'
 import DeviceIcon from '../components/DeviceIcon.vue'
+import DeviceSelectionBar from '../components/DeviceSelectionBar.vue'
 import AddressTape from '../components/AddressTape.vue'
 import PresenceBadge from '../components/PresenceBadge.vue'
 import { useCatalog } from '../composables/useCatalog'
 import { useIsMobile } from '../composables/useIsMobile'
 import { DEFAULT_FILTERS, deviceListSession } from '../deviceListSession'
-import { STATUS_LABELS, toOptions } from '../utils/format'
+import { deviceCsv } from '../utils/deviceCsv'
+import { download } from '../utils/download'
+import { STATUS_LABELS, timestampToIsoDate, toOptions } from '../utils/format'
 
 type Device = Schemas['DeviceOut']
 
@@ -48,6 +52,50 @@ async function load() {
   deviceListSession.saveSequence(devices.value.map((d) => d.id))
 }
 
+// 選取只留在本頁，離頁即消失。鍵同時含建立時間：SQLite 會重用已刪除的 ID，
+// 只比對 ID 可能把後來新增的另一台當成原本勾選的設備。
+const deviceKey = (d: Device) => `${d.id}|${d.created_at}`
+const checkedKeys = ref(new Set<string>())
+const batchOpen = ref(false)
+const selectionBar = ref<InstanceType<typeof DeviceSelectionBar> | null>(null)
+// 實際選取的設備，依清單順序；重新查詢後已不在結果中的設備不再算入
+const selected = computed(() => (devices.value ?? []).filter((d) => checkedKeys.value.has(deviceKey(d))))
+
+// 勾選或取消一台；表格與卡片共用。
+function toggle(device: Device, checked: boolean) {
+  if (checked) checkedKeys.value.add(deviceKey(device))
+  else checkedKeys.value.delete(deviceKey(device))
+}
+
+// 全選只涵蓋目前結果；傳入 false 即清空。
+function toggleAll(checked: boolean) {
+  checkedKeys.value = new Set(checked ? devices.value!.map(deviceKey) : [])
+}
+
+// 以畫面上的資料產生 CSV，只含所選設備；不呼叫全量匯出
+function downloadSelected() {
+  download(new Blob([deviceCsv(selected.value)], { type: 'text/csv;charset=utf-8' }), `hearthindex-devices-${timestampToIsoDate(Date.now())}.csv`)
+}
+
+// 載入位置選單；批次更新可能新增位置或讓某個位置不再有設備，因此更新後也要重讀
+async function loadLocations() {
+  locations.value = await unwrap(api.GET('/api/devices/locations'))
+}
+
+// 批次更新成功：清空選取，依原本的條件重查
+async function onBatchUpdated() {
+  toggleAll(false)
+  await Promise.all([load(), loadLocations()])
+}
+
+// 對話框關閉時焦點通常回到「批次更新」；更新成功後它已停用，焦點會遺失，改移到選取列
+function onBatchClosed() {
+  if (document.activeElement === document.body) selectionBar.value?.focus()
+}
+
+// 任何條件一變就清空選取，不等查詢回來，避免對已看不到的設備操作
+watch(filters, () => toggleAll(false), { deep: true })
+
 let timer: number | undefined
 // 關鍵字輸入防抖，避免每打一個字就查詢一次；其他篩選立即生效。
 watch(
@@ -73,7 +121,7 @@ function clearFilters() {
 
 onMounted(async () => {
   if (filters.q && route.query.q !== filters.q) router.replace({ query: { q: filters.q } })
-  await Promise.all([catalog.reload(), load(), unwrap(api.GET('/api/devices/locations')).then((l) => (locations.value = l))])
+  await Promise.all([catalog.reload(), load(), loadLocations()])
 })
 
 // 有效的次要條件組數（手機收合時顯示在篩選按鈕上）：類別、類型、狀態、位置各算一組；
@@ -118,6 +166,13 @@ const empty = () => h('span', { class: 'empty' }, '—')
 
 // 欄寬優先留給名稱與地址；狀態類短文字不換行。極窄的桌面寬度改在表格內橫向捲動。
 const columns = computed<DataTableColumns<Device>>(() => [
+  {
+    title: '選取',
+    key: 'select',
+    width: 64,
+    render: (d) =>
+      h(NCheckbox, { checked: checkedKeys.value.has(deviceKey(d)), 'aria-label': `選取 ${d.name}`, 'onUpdate:checked': (v: boolean) => toggle(d, v) }),
+  },
   { title: '名稱', key: 'name', minWidth: 200, render: renderName },
   { title: '類型', key: 'type_name', minWidth: 100 },
   { title: '狀態', key: 'status', width: 80, render: (d) => h('span', { class: 'nowrap' }, STATUS_LABELS[d.status]) },
@@ -216,32 +271,39 @@ const columns = computed<DataTableColumns<Device>>(() => [
     <div v-else-if="devices.length === 0" class="panel muted">
       沒有符合條件的設備。<RouterLink to="/devices/new">新增一台</RouterLink>或調整篩選條件。
     </div>
-    <ul v-else-if="isMobile" class="cards" data-testid="device-cards">
-      <li v-for="d in devices" :key="d.id" class="card">
-        <div class="name-cell">
-          <RouterLink :to="`/devices/${d.id}`" class="card-name name-link"><DeviceIcon :icon="d.icon" :size="22" />{{ d.name }}</RouterLink>
-          <div v-if="d.model" class="model">{{ d.model }}</div>
-        </div>
-        <div class="muted meta">
-          <PresenceBadge :state="d.online_status" />
-          {{ d.type_name }}<template v-if="d.location">，{{ d.location }}</template>
-          <NTag v-if="d.status !== 'active'" size="small" :bordered="false">{{ STATUS_LABELS[d.status] }}</NTag>
-        </div>
-        <div v-if="addresses(d).length || macs(d).length" class="tapes">
-          <AddressTape v-for="ip in addresses(d)" :key="ip" :value="ip" />
-          <AddressTape v-for="m in macs(d)" :key="m.mac" :value="m.mac" :private="m.private" />
-        </div>
-      </li>
-    </ul>
-    <NDataTable
-      v-else
-      :columns="columns"
-      :data="devices"
-      :row-key="(d: Device) => d.id"
-      :bordered="false"
-      :scroll-x="900"
-      data-testid="device-table"
-    />
+    <template v-else>
+      <DeviceSelectionBar ref="selectionBar" :count="selected.length" :total="devices.length" @all="toggleAll" @clear="toggleAll(false)" @download="downloadSelected" @batch="batchOpen = true" />
+      <ul v-if="isMobile" class="cards" data-testid="device-cards">
+        <li v-for="d in devices" :key="d.id" class="card">
+          <div class="card-head">
+            <div class="name-cell">
+              <RouterLink :to="`/devices/${d.id}`" class="card-name name-link"><DeviceIcon :icon="d.icon" :size="22" />{{ d.name }}</RouterLink>
+              <div v-if="d.model" class="model">{{ d.model }}</div>
+            </div>
+            <NCheckbox class="card-check" :checked="checkedKeys.has(deviceKey(d))" :aria-label="`選取 ${d.name}`" @update:checked="(v: boolean) => toggle(d, v)" />
+          </div>
+          <div class="muted meta">
+            <PresenceBadge :state="d.online_status" />
+            {{ d.type_name }}<template v-if="d.location">，{{ d.location }}</template>
+            <NTag v-if="d.status !== 'active'" size="small" :bordered="false">{{ STATUS_LABELS[d.status] }}</NTag>
+          </div>
+          <div v-if="addresses(d).length || macs(d).length" class="tapes">
+            <AddressTape v-for="ip in addresses(d)" :key="ip" :value="ip" />
+            <AddressTape v-for="m in macs(d)" :key="m.mac" :value="m.mac" :private="m.private" />
+          </div>
+        </li>
+      </ul>
+      <NDataTable
+        v-else
+        :columns="columns"
+        :data="devices"
+        :row-key="deviceKey"
+        :bordered="false"
+        :scroll-x="964"
+        data-testid="device-table"
+      />
+    </template>
+    <DeviceBatchDialog v-model:show="batchOpen" :devices="selected" :locations="locations" @updated="onBatchUpdated" @stale="load" @closed="onBatchClosed" />
   </div>
 </template>
 
@@ -388,6 +450,23 @@ const columns = computed<DataTableColumns<Device>>(() => [
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* 勾選框放在卡片右上角，觸控範圍 44×44；負外距讓放大的範圍不撐高卡片 */
+.card-check {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -8px -12px -8px 0;
+  align-items: center;
+  justify-content: center;
 }
 
 .card-name {

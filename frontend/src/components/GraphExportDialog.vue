@@ -3,6 +3,7 @@ import { NButton, NForm, NFormItem, NModal, NRadioButton, NRadioGroup, NSwitch }
 import { computed, createApp, h, ref, watch } from 'vue'
 import { api, unwrap } from '../api/client'
 import { DEVICE_ICONS, type DeviceIconKey } from '../utils/deviceIcons'
+import { download } from '../utils/download'
 import {
   ExportTooLargeError,
   exportFileName,
@@ -120,16 +121,6 @@ async function exportDate(): Promise<string> {
     timeZone = undefined
   }
   return new Date().toLocaleDateString('sv-SE', { timeZone })
-}
-
-function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  // 下載開始後釋放本機物件網址
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // 由 SVG 繪製 PNG：倍率作用於整張圖，透明背景保留透明。超出瀏覽器畫布上限或編碼失敗時拋 ExportTooLargeError
