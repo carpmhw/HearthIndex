@@ -1470,6 +1470,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/home/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home Notifications */
+        get: operations["home_notifications_api_home_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/address-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home Address Reviews */
+        get: operations["home_address_reviews_api_home_address_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home Activity */
+        get: operations["home_activity_api_home_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2349,12 +2400,53 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HomeActivityOut */
+        HomeActivityOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "nginx" | "tunnel";
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Link */
+            link: string;
+        };
+        /** HomeAddressReviewsOut */
+        HomeAddressReviewsOut: {
+            /** Count */
+            count: number;
+        };
         /** HomeDevicesOut */
         HomeDevicesOut: {
             /** Total */
             total: number;
             /** Online */
             online: number;
+        };
+        /** HomeNotificationsOut */
+        HomeNotificationsOut: {
+            /** Channel Configured */
+            channel_configured: boolean;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /** Failed */
+            failed: number;
         };
         /** HostedConnector */
         HostedConnector: {
@@ -5482,6 +5574,10 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                offset?: number;
+                status?: ("pending" | "sent" | "failed" | "unconfigured") | null;
+                since?: string | null;
+                until?: string | null;
             };
             header?: never;
             path?: never;
@@ -7277,6 +7373,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HomeDevicesOut"];
+                };
+            };
+        };
+    };
+    home_notifications_api_home_notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeNotificationsOut"];
+                };
+            };
+        };
+    };
+    home_address_reviews_api_home_address_reviews_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeAddressReviewsOut"];
+                };
+            };
+        };
+    };
+    home_activity_api_home_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeActivityOut"][];
                 };
             };
         };

@@ -26,6 +26,7 @@ from app.models import (
     AccessEndpoint,
     AccessReview,
     AccessRoute,
+    ConfigSnapshot,
     DependencyKind,
     Device,
     DeviceType,
@@ -37,7 +38,9 @@ from app.models import (
     NetworkZone,
     NginxLocation,
     NginxSite,
+    NotificationLog,
     Renewal,
+    ScanRun,
     ScanSettings,
     Service,
     ServiceDependency,
@@ -182,6 +185,46 @@ def _seed(db: Session, device_count: int, service_count: int) -> None:
         for i in range(device_count // 20)
     )
     _seed_services(db, [d for d in devices if d.status == "active"], service_count)
+    _seed_operations(db, device_count)
+
+
+# 首頁維運與活動的來源：掃描紀錄、每兩小時一筆的通知（大型快照才會超過 168 小時的統計範圍），以及每個站台兩版設定。
+# 內容固定，不動用共用的隨機序列，前面各表的資料才不會跟著改變
+def _seed_operations(db: Session, count: int) -> None:
+    db.add_all(
+        ScanRun(
+            started_at=NOW - timedelta(minutes=30 * i),
+            duration_ms=3000,
+            trigger="schedule",
+            found_count=count,
+        )
+        for i in range(count)
+    )
+    for i in range(count):
+        created_at = NOW - timedelta(hours=2 * i)
+        db.add(
+            NotificationLog(
+                event_type="new_device",
+                title=f"基準通知 {i}",
+                body="發現未登記的設備",
+                created_at=created_at,
+                next_attempt_at=created_at,
+                status="failed" if i % 5 == 0 else "sent",
+            )
+        )
+    db.flush()
+    for site_id in db.scalars(select(NginxSite.id).order_by(NginxSite.id)).all():
+        for version in range(2):
+            content = f"# 站台 {site_id} 第 {version} 版\n" + "proxy_set_header Host $host;\n" * 60
+            db.add(
+                ConfigSnapshot(
+                    owner_type="nginx_site",
+                    owner_id=site_id,
+                    content=content,
+                    content_sha256=hashlib.sha256(content.encode()).hexdigest(),
+                    created_at=NOW - timedelta(minutes=site_id, days=1 - version),
+                )
+            )
 
 
 # 服務的關聯每 20 筆一輪：四種入口方式輪替，另含共用網路、服務關聯與待確認紀錄。
@@ -240,7 +283,11 @@ def _seed_services(db: Session, hosts: list[Device], count: int) -> None:
                 server_name=host,
                 locations=[
                     NginxLocation(
-                        path="/", service_id=service.id, service_port_id=service.ports[0].id
+                        path="/",
+                        service_id=service.id,
+                        service_port_id=service.ports[0].id,
+                        # 部分規則寫著主機沒有配置的 IP，讓位址核對有差異可比對
+                        upstream=f"http://10.99.0.1:{10000 + j}" if j % 20 == 1 else None,
                     )
                 ],
             )

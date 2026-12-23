@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 
 from app.clock import FakeClock
 from app.config import Settings
 from app.main import create_app
+from app.models import AccessRoute, NginxLocation
 from tests.conftest import ADMIN
 from tests.query_costs import (
     NOW,
@@ -95,6 +97,28 @@ def test_home_summary_replaces_full_list(tmp_path):
     }
     assert len(summary.content) <= len(listed.content) * 0.2
     assert int(summary.headers[SQL_COUNT_HEADER]) == small_sql
+
+
+# 位址核對在首頁每次載入都會執行：主機與差異變多時 SQL 不成長。
+# 快照的內部位址都是回環位址，不會產生差異，因此另外改成主機沒有配置的 IP
+def test_address_review_sql_does_not_grow_with_hosts(tmp_path):
+    costs = []
+    for devices, services in ((20, 40), (100, 200)):
+        with _bench_client(tmp_path, devices, services) as client:
+            with client.app.state.session_factory() as db:
+                stale = "http://10.99.0.1:80"
+                db.execute(
+                    update(AccessRoute)
+                    .where(AccessRoute.internal_address.is_not(None))
+                    .values(internal_address=stale)
+                )
+                db.execute(update(NginxLocation).values(upstream=stale))
+                db.commit()
+            response = client.get("/api/home/address-reviews")
+            costs.append((response.json()["count"], int(response.headers[SQL_COUNT_HEADER])))
+    (few, few_sql), (many, many_sql) = costs
+    assert few > 0 and many == few * 5
+    assert many_sql - few_sql <= 2, f"{few} 筆差異 {few_sql} → {many} 筆 {many_sql}"
 
 
 # 批次載入後，清單中每筆服務的關聯都要歸到正確的服務：與逐筆讀取單一服務的結果完全相同

@@ -8,7 +8,7 @@ from typing import Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import Select, delete, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -199,6 +199,19 @@ def send_test(db: Session, channel: Channel | None, now: datetime) -> Notificati
             log.sent_at = now
     db.commit()
     return log
+
+
+# 依狀態與建立時間（含起迄）篩選發送紀錄；首頁的失敗筆數與通知頁明細共用，兩邊口徑才會一致。
+def filter_log(
+    statement: Select, status: str | None, since: datetime | None, until: datetime | None
+) -> Select:
+    if status is not None:
+        statement = statement.where(NotificationLog.status == status)
+    if since is not None:
+        statement = statement.where(NotificationLog.created_at >= since)
+    if until is not None:
+        statement = statement.where(NotificationLog.created_at <= until)
+    return statement
 
 
 # 清除超過保留期限的發送紀錄。
