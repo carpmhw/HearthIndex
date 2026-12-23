@@ -237,4 +237,4 @@ cd frontend && corepack pnpm exec playwright install chromium
 `pnpm e2e` 會以空白資料庫自動啟動後端，並用檔案模擬掃描結果與 Telegram 通知。首頁與清單的效能量測方式與結果見 [guide/performance.md](guide/performance.md)。
 
 > [!CAUTION]
-> 設定 `E2E_BASE_URL` 可改對已部署的系統測試，但測試會建立管理員帳號並寫入測試資料，不要對正式使用中的系統執行。
+> 設定 `E2E_BASE_URL` 可改對已部署的系統測試，但測試會寫入測試資料，不要對正式使用中的系統執行。測試不會替外部系統建立管理員，需先自行完成首次設定。

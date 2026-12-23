@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
-import { ADMIN } from './helpers'
+import { ADMIN, usesFixtures } from './helpers'
 
 test('首次設定 → 登出 → 登入', async ({ page }) => {
+  // 必須在第一次導覽前跳過：外部部署若還沒初始化，這個案例會在上面留下已知密碼的管理員
+  test.skip(!usesFixtures, '首次設定只在本機空庫執行，不替外部網址建立管理員')
   await page.goto('/devices')
   await expect(page).toHaveURL(/\/setup$/)
   await page.fill('input[name=username]', ADMIN.username)

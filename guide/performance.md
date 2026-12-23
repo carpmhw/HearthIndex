@@ -22,10 +22,10 @@ cd backend && uv run pytest -q tests/test_query_costs.py
 
 # 三頁的完整量測，約 3–5 分鐘；結果寫到 QUERY_COSTS_OUT
 cd frontend && corepack pnpm build
-QUERY_COSTS=full QUERY_COSTS_OUT=/tmp/after.json corepack pnpm e2e e2e/46-
+QUERY_COSTS=full QUERY_COSTS_OUT=/tmp/after.json corepack pnpm e2e e2e/46-query-costs
 ```
 
-不設 `QUERY_COSTS=full` 時，`e2e/46-` 只用小型資料各載入一次，確認量測本身仍可用。
+不設 `QUERY_COSTS=full` 時，`e2e/46-query-costs` 只用小型資料各載入一次，確認量測本身仍可用。
 
 要和舊版比較，把舊版匯出到另一個目錄，安裝相依套件並建置後用同一份量測檔執行，兩版輪流各跑至少一次：
 
@@ -34,7 +34,7 @@ mkdir /tmp/base && git archive <舊版 commit> | tar -x -C /tmp/base
 cp backend/tests/query_costs.py /tmp/base/backend/tests/
 cp frontend/e2e/46-query-costs.spec.ts /tmp/base/frontend/e2e/
 cd /tmp/base/frontend && corepack pnpm install --frozen-lockfile && corepack pnpm build
-QUERY_COSTS=full QUERY_COSTS_OUT=/tmp/before.json corepack pnpm e2e e2e/46-
+QUERY_COSTS=full QUERY_COSTS_OUT=/tmp/before.json corepack pnpm e2e e2e/46-query-costs
 ```
 
 若遷移新增了欄位或預設資料，雜湊會改變，不能直接和下方的舊數字比較；請用上面的方式在同一天重跑兩版，並確認兩邊的設備數與服務數相同。
