@@ -1,8 +1,8 @@
 from datetime import datetime, time
 from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import AwareDatetime, BaseModel, ConfigDict, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -12,6 +12,7 @@ from app.services import notifications
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 DbSession = Annotated[Session, Depends(get_db)]
+NotificationStatus = Literal["pending", "sent", "failed", "unconfigured"]
 
 
 class NotificationSettingsIn(BaseModel):
@@ -52,7 +53,7 @@ class NotificationLogOut(BaseModel):
     body: str
     created_at: datetime
     sent_at: datetime | None
-    status: Literal["pending", "sent", "failed", "unconfigured"]
+    status: NotificationStatus
     retries: int
     last_error: str | None
 
@@ -93,12 +94,21 @@ def send_test(request: Request, db: DbSession) -> NotificationLogOut:
     return NotificationLogOut.model_validate(log)
 
 
-# 發送紀錄，由新到舊。
+# 發送紀錄，由新到舊。先篩選再分頁，較舊的失敗紀錄才不會被近期其他紀錄擠出結果。
+# 起迄時間必須帶時區，避免被當成主機的本地時間。
 @router.get("/log", response_model=list[NotificationLogOut])
-def list_log(db: DbSession, limit: int = 100) -> list[NotificationLogOut]:
+def list_log(
+    db: DbSession,
+    limit: int = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    status: NotificationStatus | None = None,
+    since: AwareDatetime | None = None,
+    until: AwareDatetime | None = None,
+) -> list[NotificationLogOut]:
     rows = db.scalars(
-        select(NotificationLog)
+        notifications.filter_log(select(NotificationLog), status, since, until)
         .order_by(NotificationLog.created_at.desc(), NotificationLog.id.desc())
         .limit(limit)
+        .offset(offset)
     )
     return [NotificationLogOut.model_validate(r) for r in rows]

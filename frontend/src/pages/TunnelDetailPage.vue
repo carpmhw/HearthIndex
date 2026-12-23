@@ -5,6 +5,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AccessRouteDialog from '../components/AccessRouteDialog.vue'
+import ImpactDialog from '../components/ImpactDialog.vue'
 import SnapshotPanel from '../components/SnapshotPanel.vue'
 import TunnelDialog from '../components/TunnelDialog.vue'
 import { DEPLOY_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS, TUNNEL_CONFIG_LABELS, formatDateTime } from '../utils/format'
@@ -17,6 +18,8 @@ const tunnel = ref<Schemas['TunnelOut'] | null>(null)
 const devices = ref<Schemas['DeviceOut'][]>([])
 const editing = ref(false)
 const accessDialog = ref(false)
+// 逐台 Connector 推演；整條通道沒有單一停機來源，不提供通道層級的入口
+const impact = ref({ show: false, id: 0, name: '' })
 const paths = ref<Record<number, Schemas['TracePath'][]>>({})
 
 // 載入 Tunnel 與經過它的每條存取路徑的完整追蹤（網址 → 通道 → 站台與 Location → 服務 → 主機）。
@@ -96,6 +99,8 @@ function remove() {
             <span class="muted small">{{ DEPLOY_LABELS[c.install_method] }}</span>
             <code v-if="c.config_path" class="mono">{{ c.config_path }}</code>
             <span v-if="c.notes" class="muted small">{{ c.notes }}</span>
+            <span class="spacer" />
+            <NButton size="tiny" quaternary :aria-label="`故障影響：${c.device.name} 的 Connector`" @click="impact = { show: true, id: c.id, name: `${c.device.name} 的 Connector` }">故障影響</NButton>
           </li>
         </ul>
       </section>
@@ -128,6 +133,7 @@ function remove() {
 
       <SnapshotPanel owner="tunnel" :owner-id="tunnel.id" @saved="load" />
 
+      <ImpactDialog v-model:show="impact.show" kind="connector" :id="impact.id" :name="impact.name" />
       <TunnelDialog v-model:show="editing" :tunnel="tunnel" :devices="devices" @saved="load" />
       <AccessRouteDialog v-model:show="accessDialog" :preset="{ scope: 'external', method: 'tunnel', tunnel_id: tunnel.id }" @saved="load" />
     </template>

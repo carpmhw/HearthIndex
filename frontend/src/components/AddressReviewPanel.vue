@@ -9,9 +9,14 @@ type Issue = Schemas['IssueOut']
 // 設備配置 IP 改變後，列出有明確主機關聯、但位址仍是舊 IP 的紀錄（直接連線網址、Location upstream、Tunnel 內部位址）。
 // 使用者可選候選 IP 預覽並更新「本機紀錄」，或保留原值（例如外網 NAT 的預期差異）；不會改動外部的 DNS、Nginx 或 Cloudflare。
 // 有任何更新時通知上層重新整理網址清單（直接連線改址會把路徑移到新網址）。
-const emit = defineEmits<{ changed: [] }>()
+// 平常沒有差異就不佔版面；由首頁入口進來（requested）時一律顯示，讓使用者看到「沒有」或讀取失敗，而不是空白。
+// loaded 在每次讀取結束（含失敗）後送出，供上層等內容就緒再捲動。
+defineProps<{ requested?: boolean }>()
+const emit = defineEmits<{ changed: []; loaded: [] }>()
 const message = useMessage()
 const issues = ref<Issue[]>([])
+const loaded = ref(false)
+const loadError = ref<string | null>(null)
 const showHeld = ref(false)
 const chosen = ref<Record<string, string>>({})
 
@@ -22,9 +27,16 @@ function keyOf(issue: Issue): string {
   return `${issue.kind}:${issue.record_id}:${issue.field}`
 }
 
-// 重新比對；每筆預設選第一個候選 IP
+// 重新比對；每筆預設選第一個候選 IP。失敗時保留已列出的差異並顯示錯誤，不讓使用者誤以為沒有差異
 async function load() {
-  issues.value = await unwrap(api.GET('/api/address-reviews', { params: { query: { include_held: showHeld.value } } }))
+  loadError.value = null
+  try {
+    issues.value = await unwrap(api.GET('/api/address-reviews', { params: { query: { include_held: showHeld.value } } }))
+    loaded.value = true
+  } catch (e) {
+    loadError.value = e instanceof ApiError ? e.message : '無法連線到伺服器'
+  }
+  emit('loaded')
   chosen.value = Object.fromEntries(issues.value.map((i) => [keyOf(i), chosen.value[keyOf(i)] ?? i.candidates[0]?.ip ?? '']))
 }
 
@@ -63,13 +75,17 @@ defineExpose({ load })
 </script>
 
 <template>
-  <section v-if="issues.length || showHeld" class="panel" aria-labelledby="address-review-title" data-testid="address-review">
+  <section v-if="issues.length || showHeld || loadError || requested" class="panel" aria-labelledby="address-review-title" data-testid="address-review">
     <div class="section-head">
-      <h2 id="address-review-title" class="section-title">IP 位址核對（{{ issues.filter((i) => !i.held).length }}）</h2>
+      <h2 id="address-review-title" class="section-title" tabindex="-1">IP 位址核對<template v-if="loaded">（{{ issues.filter((i) => !i.held).length }}）</template></h2>
       <label class="toggle"><NSwitch v-model:value="showHeld" size="small" @update:value="load" />顯示已保留</label>
     </div>
-    <p class="muted small">主機的配置 IP 已改變，這些紀錄仍是原本的 IP。更新只改 HearthIndex 的紀錄，DNS、Nginx 與 Cloudflare 的實際設定仍需自行修改。</p>
-    <p v-if="issues.length === 0" class="muted small">沒有已保留的差異。</p>
+    <div v-if="loadError" class="section-head" role="alert">
+      <span class="error">無法載入位址核對：{{ loadError }}</span>
+      <NButton size="small" @click="load">重試</NButton>
+    </div>
+    <p v-if="issues.length" class="muted small">主機的配置 IP 已改變，這些紀錄仍是原本的 IP。更新只改 HearthIndex 的紀錄，DNS、Nginx 與 Cloudflare 的實際設定仍需自行修改。</p>
+    <p v-else-if="loaded && !loadError" class="muted small">{{ showHeld ? '沒有待核對或已保留的差異。' : '目前沒有待核對的位址。' }}</p>
     <ul class="plain">
       <li v-for="i in issues" :key="keyOf(i)" class="issue" :data-testid="`address-issue-${i.field}`">
         <div class="issue-head">
@@ -103,6 +119,11 @@ defineExpose({ load })
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
+}
+
+/* 由首頁定位過來時避開手機黏在上方的頂列 */
+.section-title {
+  scroll-margin-top: 72px;
 }
 
 .toggle {

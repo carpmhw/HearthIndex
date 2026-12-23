@@ -4,6 +4,7 @@ import { NButton, NIcon, NSkeleton, useDialog, useMessage } from 'naive-ui'
 import { h, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
+import ImpactDialog from '../components/ImpactDialog.vue'
 import LocationDialog from '../components/LocationDialog.vue'
 import NginxSiteDialog from '../components/NginxSiteDialog.vue'
 import SnapshotPanel from '../components/SnapshotPanel.vue'
@@ -19,6 +20,7 @@ const services = ref<Schemas['ServiceOut'][]>([])
 // 經過此站台的存取路徑；刪除規則前用來列出會失去對應服務的網址
 const siteRoutes = ref<Schemas['RouteOut'][]>([])
 const editing = ref(false)
+const impactOpen = ref(false)
 const locationDialog = ref({ show: false, target: null as Schemas['LocationOut'] | null })
 
 // 重新載入站台（快照存檔後更新修改時間）。
@@ -100,6 +102,7 @@ function remove() {
         </div>
         <div class="actions">
           <NButton @click="editing = true">編輯</NButton>
+          <NButton @click="impactOpen = true">故障影響</NButton>
           <NButton type="error" ghost @click="remove">刪除</NButton>
         </div>
       </div>
@@ -135,6 +138,7 @@ function remove() {
         </ul>
       </section>
       <SnapshotPanel owner="nginx" :owner-id="site.id" @saved="load" />
+      <ImpactDialog v-model:show="impactOpen" kind="nginx" :id="site.id" :name="`${site.server_name}:${site.listen_port}`" />
       <NginxSiteDialog v-model:show="editing" :site="site" :devices="devices" @saved="(s) => (site = s)" />
       <LocationDialog v-model:show="locationDialog.show" :site-id="site.id" :location="locationDialog.target" :services="services" @saved="load" />
     </template>

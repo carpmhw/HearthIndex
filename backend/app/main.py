@@ -21,6 +21,8 @@ from app.routers import (
     discovered,
     exports,
     graphs,
+    home,
+    impact,
     imports,
     interfaces,
     ip_overview,
@@ -31,6 +33,7 @@ from app.routers import (
     reminders,
     renewals,
     scan,
+    search,
     services,
     tunnels,
 )
@@ -46,6 +49,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     imports.router,
     exports.router,
     scan.router,
+    search.router,
     discovered.router,
     renewals.router,
     reminders.router,
@@ -61,6 +65,8 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     overview.router,
     ip_overview.router,
     graphs.router,
+    impact.router,
+    home.router,
 ]
 
 

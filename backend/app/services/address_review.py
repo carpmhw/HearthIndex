@@ -13,18 +13,25 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app.errors import AppError
-from app.models import AccessEndpoint, AccessRoute, Device, Interface, IpAssignment, NginxLocation
+from app.models import (
+    AccessEndpoint,
+    AccessRoute,
+    Device,
+    Interface,
+    IpAssignment,
+    NginxLocation,
+    NginxSite,
+    Service,
+)
 from app.services.access import (
     ROUTE_FIELDS,
     UrlKey,
     endpoint_url,
     find_endpoint,
-    load_routes,
     route_identity,
-    route_url,
 )
 
 
@@ -68,17 +75,19 @@ def replace_ip(value: str, new_ip: str) -> str:
     return rebuilt if has_scheme else rebuilt.removeprefix("http://")
 
 
-# 設備已配置的 IP（依位址排序）；只用配置，不用掃描觀測值
-def configured_ips(db: Session, device_id: int) -> list[str]:
-    return list(
-        db.scalars(
-            select(IpAssignment.ip)
-            .join(Interface)
-            .where(Interface.device_id == device_id)
-            .order_by(IpAssignment.ip_int)
-            .distinct()
-        )
+# 多台設備已配置的 IP（各自依位址排序）；只用配置，不用掃描觀測值。沒有配置的設備不在結果中
+def configured_ips(db: Session, device_ids: set[int]) -> dict[int, list[str]]:
+    result: dict[int, list[str]] = {}
+    rows = db.execute(
+        select(Interface.device_id, IpAssignment.ip)
+        .join(IpAssignment.interface)
+        .where(Interface.device_id.in_(device_ids))
+        .order_by(IpAssignment.ip_int)
+        .distinct()
     )
+    for device_id, ip in rows:
+        result.setdefault(device_id, []).append(ip)
+    return result
 
 
 # 讀出紀錄上已保留的差異指紋
@@ -88,57 +97,77 @@ def _holds(raw: str | None) -> list[str]:
 
 # 找出所有差異。指紋＝欄位、原 IP、目標設備與排序後的配置集合；保留紀錄中的指紋相同才算已保留，
 # 因此主機配置再次改變（或恢復一致後又改）時會重新提示。include_held 為 False 時不列已保留的差異。
+# 首頁每次載入都會執行，所以只查比對需要的欄位（不用 load_routes 載入整串 Location 與連接埠），
+# 收集要比對的位址後再整批讀取主機與配置，不逐筆查詢。
 def find_issues(db: Session, include_held: bool = False) -> list[AddressIssue]:
-    issues: list[AddressIssue] = []
-    ip_cache: dict[int, list[str]] = {}
+    checks: list[tuple] = []
 
-    # 比對一個位址：只有 IP、目標設備有配置且原 IP 不在配置中時才算差異
-    def check(kind, record, field, value, device, context, scope):
+    # 收集一個待比對的位址；不是 IP 的位址不推定換址，直接略過
+    def check(kind, record_id, holds, field, value, device_id, context, scope):
         ip = address_ip(value)
-        if ip is None or device is None:
-            return
-        ips = ip_cache.setdefault(device.id, configured_ips(db, device.id))
+        if ip is not None:
+            checks.append((kind, record_id, holds, field, value, ip, device_id, context, scope))
+
+    routes = db.execute(
+        select(
+            AccessRoute.id, AccessRoute.method, AccessRoute.scope, AccessRoute.internal_address,
+            AccessRoute.address_holds, AccessEndpoint.scheme, AccessEndpoint.host,
+            AccessEndpoint.port, AccessEndpoint.path, Service.host_device_id.label("service_host"),
+            NginxSite.host_device_id.label("site_host"),
+        )
+        .join(AccessRoute.endpoint)
+        .outerjoin(AccessRoute.service)
+        .outerjoin(AccessRoute.nginx_site)
+        .order_by(AccessRoute.id)
+    )  # fmt: skip
+    for r in routes:
+        url = endpoint_url(UrlKey(r.scheme, r.host, r.port, r.path))
+        if r.method == "direct" and r.service_host is not None:
+            check("route", r.id, r.address_holds, "url", url, r.service_host, url, r.scope)
+        # 經 Nginx 時內部位址指向站台主機；只經 Nginx 而沒有 Tunnel 的路徑沒有可比對的內部位址
+        target = {
+            "direct": r.service_host, "tunnel": r.service_host, "tunnel_nginx": r.site_host,
+        }.get(r.method)  # fmt: skip
+        if target is not None:
+            check(
+                "route", r.id, r.address_holds, "internal_address", r.internal_address,
+                target, url, r.scope,
+            )  # fmt: skip
+    locations = db.execute(
+        select(
+            NginxLocation.id, NginxLocation.path, NginxLocation.upstream,
+            NginxLocation.address_holds, NginxSite.server_name, NginxSite.listen_port,
+            Service.host_device_id,
+        )
+        .join(NginxLocation.site)
+        .join(NginxLocation.service)
+        .where(NginxLocation.upstream.is_not(None))
+        .order_by(NginxLocation.id)
+    )  # fmt: skip
+    for r in locations:
+        check(
+            "location", r.id, r.address_holds, "upstream", r.upstream, r.host_device_id,
+            f"{r.server_name}:{r.listen_port} {r.path}", None,
+        )  # fmt: skip
+
+    device_ids = {c[6] for c in checks}
+    ips_by_device = configured_ips(db, device_ids)
+    devices = {d.id: d for d in db.scalars(select(Device).where(Device.id.in_(device_ids)))}
+    issues: list[AddressIssue] = []
+    for kind, record_id, holds, field, value, ip, device_id, context, scope in checks:
+        # 目標設備有配置且原 IP 不在配置中時才算差異
+        ips = ips_by_device.get(device_id, [])
         if not ips or ip in ips:
-            return
-        fingerprint = f"{field}|{ip}|{device.id}|{','.join(ips)}"
-        held = fingerprint in _holds(record.address_holds)
+            continue
+        fingerprint = f"{field}|{ip}|{device_id}|{','.join(ips)}"
+        held = fingerprint in _holds(holds)
         if held and not include_held:
-            return
+            continue
         issues.append(
             AddressIssue(
-                kind, record.id, field, value, ip, device, ips, fingerprint, held, context, scope
+                kind, record_id, field, value, ip, devices[device_id], ips, fingerprint, held,
+                context, scope,
             )
-        )
-
-    for route in load_routes(db):
-        url = route_url(route)
-        if route.method == "direct" and route.service is not None:
-            check("route", route, "url", url, route.service.host, url, route.scope)
-            check(
-                "route", route, "internal_address", route.internal_address,
-                route.service.host, url, route.scope,
-            )  # fmt: skip
-        elif route.method == "tunnel" and route.service is not None:
-            check(
-                "route", route, "internal_address", route.internal_address,
-                route.service.host, url, route.scope,
-            )  # fmt: skip
-        elif route.method == "tunnel_nginx":
-            check(
-                "route", route, "internal_address", route.internal_address,
-                route.nginx_site.host, url, route.scope,
-            )  # fmt: skip
-    locations = db.scalars(
-        select(NginxLocation)
-        .where(NginxLocation.service_id.is_not(None), NginxLocation.upstream.is_not(None))
-        .options(selectinload(NginxLocation.site), selectinload(NginxLocation.service))
-        .order_by(NginxLocation.id)
-    )
-    for location in locations:
-        site = location.site
-        check(
-            "location", location, "upstream", location.upstream, location.service.host,
-            f"{site.server_name}:{site.listen_port} {location.path}", None,
         )  # fmt: skip
     return issues
 

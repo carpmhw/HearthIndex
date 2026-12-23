@@ -213,6 +213,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/devices/batch/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Batch */
+        post: operations["preview_batch_api_devices_batch_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/devices/batch/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply Batch */
+        post: operations["apply_batch_api_devices_batch_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/devices/{device_id}": {
         parameters: {
             query?: never;
@@ -589,6 +623,23 @@ export interface paths {
         get: operations["ip_anomalies_api_ip_anomalies_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Global Search */
+        post: operations["global_search_api_search_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1436,6 +1487,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/impact/{kind}/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Impact */
+        get: operations["impact_api_impact__kind___source_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home Devices */
+        get: operations["home_devices_api_home_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home Notifications */
+        get: operations["home_notifications_api_home_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/address-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home Address Reviews */
+        get: operations["home_address_reviews_api_home_address_reviews_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/home/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home Activity */
+        get: operations["home_activity_api_home_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1567,6 +1703,67 @@ export interface components {
             authenticated: boolean;
             /** Username */
             username?: string | null;
+        };
+        /** BatchApplied */
+        BatchApplied: {
+            /** Updated */
+            updated: number;
+        };
+        /** BatchApplyTarget */
+        BatchApplyTarget: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Before */
+            before: components["schemas"]["BatchPower"] | string | null;
+        };
+        /** BatchPower */
+        BatchPower: {
+            /**
+             * Power Supply
+             * @enum {string}
+             */
+            power_supply: "ups" | "mains" | "battery" | "unknown";
+            /** Power Source Id */
+            power_source_id: number | null;
+            /** Power Source Name */
+            power_source_name?: string | null;
+        };
+        /** BatchRow */
+        BatchRow: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string | null;
+            /** Before */
+            before: components["schemas"]["BatchPower"] | string | null;
+            /** After */
+            after: components["schemas"]["BatchPower"] | string | null;
+            /** Changed */
+            changed: boolean;
+            /** Errors */
+            errors: components["schemas"]["BatchRowError"][];
+        };
+        /** BatchRowError */
+        BatchRowError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** BatchTarget */
+        BatchTarget: {
+            /** Id */
+            id: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** BindIn */
         BindIn: {
@@ -2315,6 +2512,54 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HomeActivityOut */
+        HomeActivityOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "nginx" | "tunnel";
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Link */
+            link: string;
+        };
+        /** HomeAddressReviewsOut */
+        HomeAddressReviewsOut: {
+            /** Count */
+            count: number;
+        };
+        /** HomeDevicesOut */
+        HomeDevicesOut: {
+            /** Total */
+            total: number;
+            /** Online */
+            online: number;
+        };
+        /** HomeNotificationsOut */
+        HomeNotificationsOut: {
+            /** Channel Configured */
+            channel_configured: boolean;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /** Failed */
+            failed: number;
+        };
         /** HostedConnector */
         HostedConnector: {
             /** Id */
@@ -2385,6 +2630,89 @@ export interface components {
             route_count: number;
             /** Connectors */
             connectors: components["schemas"]["HostedConnector"][];
+        };
+        /** ImpactAlternative */
+        ImpactAlternative: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "route" | "connector";
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string;
+            /** Link */
+            link: string;
+        };
+        /** ImpactItem */
+        ImpactItem: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "service" | "nginx" | "connector" | "tunnel" | "endpoint";
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Sublabel */
+            sublabel?: string | null;
+            /** Link */
+            link: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "direct" | "possible" | "monitoring";
+            /** Chain */
+            chain: components["schemas"]["ImpactStep"][];
+            /** Alternatives */
+            alternatives: components["schemas"]["ImpactAlternative"][];
+            /** Covered */
+            covered: boolean;
+        };
+        /** ImpactOut */
+        ImpactOut: {
+            source: components["schemas"]["ImpactRef"];
+            /** Items */
+            items: components["schemas"]["ImpactItem"][];
+        };
+        /** ImpactRef */
+        ImpactRef: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "service" | "nginx" | "connector" | "tunnel" | "endpoint";
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Sublabel */
+            sublabel?: string | null;
+            /** Link */
+            link: string;
+        };
+        /** ImpactStep */
+        ImpactStep: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "service" | "nginx" | "connector" | "tunnel" | "endpoint";
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Sublabel */
+            sublabel?: string | null;
+            /** Link */
+            link: string;
+            /** Reason */
+            reason: string;
         };
         /** ImportRow */
         ImportRow: {
@@ -2660,6 +2988,30 @@ export interface components {
              * @enum {string}
              */
             default_flow: "forward" | "reverse" | "both" | "none";
+        };
+        /** LocationBatch[BatchApplyTarget] */
+        LocationBatch_BatchApplyTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchApplyTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "location";
+            /** Value */
+            value: string | null;
+        };
+        /** LocationBatch[BatchTarget] */
+        LocationBatch_BatchTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "location";
+            /** Value */
+            value: string | null;
         };
         /** LocationIn */
         LocationIn: {
@@ -3179,6 +3531,41 @@ export interface components {
             /** Offline Threshold */
             offline_threshold: number;
         };
+        /** SearchGroup */
+        SearchGroup: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "interface" | "service" | "access" | "nginx" | "tunnel";
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["SearchItem"][];
+        };
+        /** SearchIn */
+        SearchIn: {
+            /** Q */
+            q: string;
+        };
+        /** SearchItem */
+        SearchItem: {
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Context */
+            context: string;
+            /** Matched Field */
+            matched_field: string;
+            /** Owner Id */
+            owner_id: number;
+        };
+        /** SearchOut */
+        SearchOut: {
+            /** Groups */
+            groups: components["schemas"]["SearchGroup"][];
+        };
         /** ServiceAccess */
         ServiceAccess: {
             /**
@@ -3345,6 +3732,36 @@ export interface components {
              */
             created_at: string;
         };
+        /** StatusBatch[BatchApplyTarget] */
+        StatusBatch_BatchApplyTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchApplyTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "status";
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "active" | "idle" | "retired" | "transferred";
+        };
+        /** StatusBatch[BatchTarget] */
+        StatusBatch_BatchTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "status";
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "active" | "idle" | "retired" | "transferred";
+        };
         /** TargetOut */
         TargetOut: {
             /** Url */
@@ -3450,6 +3867,30 @@ export interface components {
             auto_renew: boolean;
             /** Link */
             link: string;
+        };
+        /** UpsBatch[BatchApplyTarget] */
+        UpsBatch_BatchApplyTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchApplyTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "ups";
+            /** Value */
+            value: number;
+        };
+        /** UpsBatch[BatchTarget] */
+        UpsBatch_BatchTarget_: {
+            /** Targets */
+            targets: components["schemas"]["BatchTarget"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            operation: "ups";
+            /** Value */
+            value: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -3990,6 +4431,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PendingDevice"][];
+                };
+            };
+        };
+    };
+    preview_batch_api_devices_batch_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationBatch_BatchTarget_"] | components["schemas"]["UpsBatch_BatchTarget_"] | components["schemas"]["StatusBatch_BatchTarget_"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_batch_api_devices_batch_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationBatch_BatchApplyTarget_"] | components["schemas"]["UpsBatch_BatchApplyTarget_"] | components["schemas"]["StatusBatch_BatchApplyTarget_"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchApplied"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4901,6 +5408,39 @@ export interface operations {
             };
         };
     };
+    global_search_api_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_hosts_api_discovered_hosts_get: {
         parameters: {
             query?: {
@@ -5373,6 +5913,10 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                offset?: number;
+                status?: ("pending" | "sent" | "failed" | "unconfigured") | null;
+                since?: string | null;
+                until?: string | null;
             };
             header?: never;
             path?: never;
@@ -7148,6 +7692,118 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    impact_api_impact__kind___source_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "device" | "service" | "nginx" | "connector";
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImpactOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    home_devices_api_home_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDevicesOut"];
+                };
+            };
+        };
+    };
+    home_notifications_api_home_notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeNotificationsOut"];
+                };
+            };
+        };
+    };
+    home_address_reviews_api_home_address_reviews_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeAddressReviewsOut"];
+                };
+            };
+        };
+    };
+    home_activity_api_home_activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeActivityOut"][];
                 };
             };
         };

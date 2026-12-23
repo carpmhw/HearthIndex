@@ -21,6 +21,7 @@ import {
   NotificationsOutline,
   PricetagsOutline,
   RadioOutline,
+  SearchOutline,
   SunnyOutline,
   SwapHorizontalOutline,
 } from '@vicons/ionicons5'
@@ -28,6 +29,7 @@ import { NButton, NDrawer, NDrawerContent, NIcon, NTooltip, useMessage } from 'n
 import { computed, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppearanceSwitch from '../components/AppearanceSwitch.vue'
+import GlobalSearchDialog from '../components/GlobalSearchDialog.vue'
 import { useIsMobile } from '../composables/useIsMobile'
 import { preferences } from '../preferences'
 import { logout, session } from '../session'
@@ -88,6 +90,7 @@ const router = useRouter()
 const message = useMessage()
 const isMobile = useIsMobile()
 const drawerOpen = ref(false)
+const search = ref<InstanceType<typeof GlobalSearchDialog>>()
 const collapsed = computed(() => preferences.sidebar.value === 'collapsed')
 // 收合時目前顯示名稱提示的項目；滑鼠移入或鍵盤聚焦都會顯示，因此用手動控制而非 Naive 的單一觸發方式。
 const tip = ref<string | null>(null)
@@ -125,6 +128,9 @@ async function onLogout() {
         <span /><span /><span />
       </button>
       <RouterLink to="/" class="wordmark">HearthIndex</RouterLink>
+      <button class="search-button mobile" aria-label="全域搜尋" @click="search?.open()">
+        <NIcon :size="21" :component="SearchOutline" />
+      </button>
     </header>
 
     <aside v-else class="sidebar" data-testid="sidebar">
@@ -133,6 +139,10 @@ async function onLogout() {
         <span v-if="!collapsed">HearthIndex</span>
       </RouterLink>
 
+      <button class="search-button" aria-label="全域搜尋" title="全域搜尋 (Ctrl / ⌘ K)" @click="search?.open()">
+        <NIcon :size="18" :component="SearchOutline" />
+        <template v-if="!collapsed">全域搜尋 <kbd>Ctrl K</kbd></template>
+      </button>
       <nav class="nav" aria-label="主選單">
         <div v-for="(group, index) in NAV_GROUPS" :key="group.title" class="nav-group">
           <hr v-if="collapsed && index > 0" class="nav-divider" />
@@ -240,7 +250,9 @@ async function onLogout() {
     </NDrawer>
 
     <main class="content">
-      <RouterView />
+      <!-- 站台與通道只在掛載時載入，搜尋切換同類紀錄時須重建詳情。 -->
+      <RouterView :key="/^\/(nginx-sites|tunnels)\//.test(route.path) ? route.path : undefined" />
+      <GlobalSearchDialog ref="search" />
     </main>
   </div>
 </template>
@@ -306,6 +318,14 @@ async function onLogout() {
   flex: none;
 }
 
+.search-button {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 36px; width: 100%; font: inherit; cursor: pointer;
+  background: var(--panel); color: var(--nav-ink); border: 1px solid var(--line); border-radius: 6px;
+}
+.search-button:hover { background: var(--nav-hover); }
+.search-button.mobile { margin-left: auto; width: 44px; min-height: 44px; background: none; border: none; }
+kbd { color: var(--ink-soft); font-size: var(--text-aux); }
 .nav {
   display: flex;
   flex-direction: column;

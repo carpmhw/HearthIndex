@@ -1,7 +1,9 @@
+import json
+
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models import IpAssignment
+from app.models import IpAssignment, NginxLocation
 from tests.helpers import make_device, make_interface
 
 
@@ -336,3 +338,55 @@ def test_export_includes_held_fingerprints(client, world):
     assert len(held) == 1
     assert "192.168.50.20" in held[0]["address_holds"]
     assert held[0]["internal_address"] == "http://192.168.50.20:80"
+
+
+@pytest.mark.parametrize("method", ["direct", "tunnel"])
+def test_internal_address_follows_service_host(client, world, method):
+    """直接連線與 Tunnel 直連服務的內部位址，都以服務主機（VM）比對，不是站台主機。"""
+    route = {
+        "scope": "external",
+        "method": method,
+        "service_id": world["app"]["id"],
+        "internal_address": "http://192.168.50.31:3000",
+    }
+    if method == "tunnel":
+        route["tunnel_id"] = world["tunnel"]["id"]
+    created = client.post(
+        "/api/access-endpoints", json={"url": "https://direct.example.com", "routes": [route]}
+    )
+    assert created.status_code == 201, created.text
+    route_id = created.json()["routes"][0]["id"]
+    _move(client, world["vm_ip"], "192.168.50.32")
+    [issue] = [i for i in _issues(client) if i["record_id"] == route_id and i["kind"] == "route"]
+    assert (issue["field"], issue["ip"]) == ("internal_address", "192.168.50.31")
+    assert issue["device"]["id"] == world["vm"]["id"]
+
+
+def test_hold_fingerprint_lists_ips_in_address_order(client, world):
+    """指紋存在資料庫：配置建立順序不同也要產生相同字串，否則已保留的差異會重新跳出。"""
+    vm = world["vm"]
+    _move(client, world["vm_ip"], "192.168.50.90")
+    for mac, ip in (("00:11:32:00:60:11", "192.168.50.100"), ("00:11:32:00:60:12", "192.168.50.9")):
+        _nic(client, vm, mac, ip)
+    issue = _keyed(client)[("location", "upstream", "192.168.50.31")]
+    ref = {k: issue[k] for k in ("kind", "record_id", "field")}
+    assert client.post("/api/address-reviews/hold", json=ref).status_code == 200
+    with Session(client.app.state.engine) as db:
+        holds = json.loads(db.get(NginxLocation, issue["record_id"]).address_holds)
+    ips = "192.168.50.9,192.168.50.90,192.168.50.100"
+    assert holds == [f"upstream|192.168.50.31|{vm['id']}|{ips}"]
+
+
+# ── 首頁的核對數 ──
+
+
+def test_home_count_matches_unheld_issues(client, world):
+    assert client.get("/api/home/address-reviews").json() == {"count": 0}
+    _move(client, world["vm_ip"], "192.168.50.32")
+    issues = _issues(client)
+    assert client.get("/api/home/address-reviews").json() == {"count": len(issues)}
+    held = {k: issues[0][k] for k in ("kind", "record_id", "field")}
+    assert client.post("/api/address-reviews/hold", json=held).status_code == 200
+    # 已保留的差異不計入，仍可在核對區勾選「顯示已保留」看到
+    assert client.get("/api/home/address-reviews").json() == {"count": len(issues) - 1}
+    assert len(_issues(client, include_held=True)) == len(issues)

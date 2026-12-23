@@ -7,6 +7,7 @@ import { pageDetail } from '../router'
 import DeviceIcon from '../components/DeviceIcon.vue'
 import DeviceSequenceNav from '../components/DeviceSequenceNav.vue'
 import AddressTape from '../components/AddressTape.vue'
+import ImpactDialog from '../components/ImpactDialog.vue'
 import InterfaceDialog from '../components/InterfaceDialog.vue'
 import IpAssignmentDialog from '../components/IpAssignmentDialog.vue'
 import PresenceBadge from '../components/PresenceBadge.vue'
@@ -46,6 +47,7 @@ const device = ref<Schemas['DeviceOverviewOut'] | null>(null)
 // 非實體設備由後端推導的供電（跟隨宿主／由上層提供／未指定宿主）；實體設備為 null
 const inherited = computed(() => device.value?.inherited_power ?? null)
 const devices = ref<Schemas['DeviceOut'][]>([])
+const impactOpen = ref(false)
 const interfaceDialog = ref({ show: false, target: null as InterfaceOut | null })
 const ipDialog = ref({ show: false, interfaceId: 0, target: null as Assignment | null })
 
@@ -296,6 +298,7 @@ function deleteAssignment(target: Assignment) {
       <div class="head-actions">
         <NButton @click="router.push(`/devices/${device.id}/edit`)">編輯</NButton>
         <NButton @click="router.push(`/devices/${device.id}/duplicate`)">複製設備</NButton>
+        <NButton @click="impactOpen = true">故障影響</NButton>
         <NPopover trigger="manual" :show="moreOpen" placement="bottom-end" :show-arrow="false" @clickoutside="moreOpen = false">
           <template #trigger>
             <NButton id="device-more" aria-haspopup="menu" :aria-expanded="moreOpen" aria-controls="device-more-menu" @click="moreOpen ? (moreOpen = false) : openMore()">
@@ -527,6 +530,7 @@ function deleteAssignment(target: Assignment) {
 
     </div>
 
+    <ImpactDialog v-model:show="impactOpen" kind="device" :id="device.id" :name="device.name" />
     <InterfaceDialog v-model:show="interfaceDialog.show" :device-id="device.id" :interface="interfaceDialog.target" :devices="devices" @saved="load" />
     <IpAssignmentDialog v-model:show="ipDialog.show" :interface-id="ipDialog.interfaceId" :type-id="device.type_id" :assignment="ipDialog.target" @saved="load" />
   </div>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { NButton, NInput, NSkeleton, NTag, useMessage } from 'naive-ui'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AddressTape from '../components/AddressTape.vue'
-import { MISSING_LABELS, describeDays } from '../utils/format'
+import { ACTIVITY_LABELS, MISSING_LABELS, describeDays, formatDateTime } from '../utils/format'
 
 type Upcoming = Schemas['UpcomingItem']
 
@@ -16,23 +16,34 @@ const message = useMessage()
 const keyword = ref('')
 
 const sources = reactive({
-  devices: { data: null, error: null } as Source<Schemas['DeviceOut'][]>,
+  devices: { data: null, error: null } as Source<Schemas['HomeDevicesOut']>,
+  deviceList: { data: null, error: null } as Source<Schemas['DeviceOut'][]>,
   networks: { data: null, error: null } as Source<Schemas['NetworkOut'][]>,
   pending: { data: null, error: null } as Source<Schemas['PendingDevice'][]>,
   discovered: { data: null, error: null } as Source<Schemas['DiscoveredOut'][]>,
   anomalies: { data: null, error: null } as Source<Schemas['IpAnomaly'][]>,
   upcoming: { data: null, error: null } as Source<Upcoming[]>,
+  scan: { data: null, error: null } as Source<Schemas['ScanRunOut'][]>,
+  notifications: { data: null, error: null } as Source<Schemas['HomeNotificationsOut']>,
+  reviews: { data: null, error: null } as Source<Schemas['HomeAddressReviewsOut']>,
+  activity: { data: null, error: null } as Source<Schemas['HomeActivityOut'][]>,
 })
 type SourceKey = keyof typeof sources
 
-// 各來源的讀取方式。設備讀無篩選的預設清單（不含已淘汰／已轉出），也不經過清單頁保存的條件，避免改寫使用者的篩選
+// 各來源的讀取方式。設備先只讀數量；deviceList 是展開明細才讀的無篩選預設清單（不含已淘汰／已轉出），
+// 不經過清單頁保存的條件，避免改寫使用者的篩選
 const LOADERS: Record<SourceKey, () => Promise<unknown>> = {
-  devices: () => unwrap(api.GET('/api/devices')),
+  devices: () => unwrap(api.GET('/api/home/devices')),
+  deviceList: () => unwrap(api.GET('/api/devices')),
   networks: () => unwrap(api.GET('/api/networks')),
   pending: () => unwrap(api.GET('/api/devices/pending')),
   discovered: () => unwrap(api.GET('/api/discovered-hosts')),
   anomalies: () => unwrap(api.GET('/api/ip-anomalies')),
   upcoming: () => unwrap(api.GET('/api/reminders/upcoming')),
+  scan: () => unwrap(api.GET('/api/scan/runs', { params: { query: { limit: 1 } } })),
+  notifications: () => unwrap(api.GET('/api/home/notifications')),
+  reviews: () => unwrap(api.GET('/api/home/address-reviews')),
+  activity: () => unwrap(api.GET('/api/home/activity')),
 }
 
 // 讀取（或重試）單一來源；這裡是頁面與 API 的邊界，失敗只影響這個來源，其他區塊照常顯示
@@ -47,8 +58,14 @@ async function load(key: SourceKey) {
   }
 }
 
-onMounted(() => {
-  for (const key of Object.keys(LOADERS) as SourceKey[]) load(key)
+// 摘要、待辦與網段先讀，全部結束後才讀維運與活動：後端是單一程序，同時送出會拖慢四格摘要（見 guide/performance.md）。
+// load() 自行處理失敗，前一批有來源失敗時後一批仍會讀取；已離開首頁就不再送，避免拖慢下一頁
+let left = false
+onUnmounted(() => (left = true))
+onMounted(async () => {
+  await Promise.all((['devices', 'networks', 'pending', 'discovered', 'anomalies', 'upcoming'] as const).map(load))
+  if (left) return
+  for (const key of ['scan', 'notifications', 'reviews', 'activity'] as const) load(key)
 })
 
 // 首頁快速查詢：帶著關鍵字跳到設備清單，現場找設備時最常用。
@@ -56,15 +73,25 @@ function search() {
   router.push({ path: '/devices', query: keyword.value.trim() ? { q: keyword.value.trim() } : {} })
 }
 
-// 在線設備：每台設備依其整體在線狀態只計一次（多張網卡不重複計）
-const onlineDevices = computed(() => sources.devices.data?.filter((d) => d.online_status === 'online') ?? null)
-
-// 摘要列展開的設備明細；與摘要共用同一份資料，展開或收合都不重新讀取
+// 摘要列展開的設備明細；在線以每台設備的整體狀態判定，多張網卡只計一次
 const detail = ref<'total' | 'online' | null>(null)
-const detailDevices = computed(() => (detail.value === 'online' ? onlineDevices.value : sources.devices.data) ?? [])
+const onlineList = computed(() => sources.deviceList.data?.filter((d) => d.online_status === 'online') ?? [])
+const detailDevices = computed(() => (detail.value === 'online' ? onlineList.value : (sources.deviceList.data ?? [])))
 
+// 是否已送出過明細請求；讀取中或失敗後切換明細都不重送，失敗由重試按鈕處理
+let listRequested = false
+
+// 讀取設備明細，成功後以同一份清單更新摘要：兩者讀取時間不同，數量可能已改變，不能讓數字與展開的明細對不上
+async function loadDeviceList() {
+  listRequested = true
+  await load('deviceList')
+  if (sources.deviceList.data) sources.devices.data = { total: sources.deviceList.data.length, online: onlineList.value.length }
+}
+
+// 切換明細；完整清單只在第一次展開時讀取，之後收合再展開沿用
 function toggleDetail(kind: 'total' | 'online') {
   detail.value = detail.value === kind ? null : kind
+  if (detail.value && !listRequested) loadDeviceList()
 }
 
 // 異常摘要帶到首頁的完整異常列
@@ -98,6 +125,21 @@ async function acknowledge(item: Upcoming) {
   message.success(`已標記「${item.title}」為已處理`)
 }
 
+// 維運狀態：三個來源各自讀取與重試；「重新整理」只更新這三項，因為它們會隨排程掃描與發送在背景改變
+const OPS = [
+  { key: 'scan', title: '最近掃描', link: '/scan' },
+  { key: 'notifications', title: '通知', link: '/notifications' },
+  { key: 'reviews', title: 'IP 位址核對', link: '/access#address-review' },
+] as const
+const opsLoading = computed(() => OPS.some(({ key }) => !sources[key].data && !sources[key].error))
+const lastScan = computed(() => sources.scan.data?.[0])
+
+// 失敗通知的明細連結：起迄時間原樣帶過去，不經 Date 轉換（會捨去微秒），明細才會和這裡的筆數一致
+const failedLink = computed(() => {
+  const { since, until } = sources.notifications.data!
+  return { path: '/notifications', query: { status: 'failed', since, until } }
+})
+
 // 網段配置率：容量扣除網路與廣播位址（2^(32−前綴) − 2）；配置數取已登記的 IP 配置，不用在線或掃描數代替。
 // 百分比最多一位小數；/31、/32 沒有可配置的主機位址，不顯示比率
 function usage(network: Schemas['NetworkOut']) {
@@ -127,12 +169,12 @@ function usage(network: Schemas['NetworkOut']) {
     <div class="summary" data-testid="home-summary" data-region="summary">
       <button type="button" class="card" data-testid="summary-total" :aria-expanded="detail === 'total'" :disabled="!sources.devices.data" @click="toggleDetail('total')">
         <span class="label">設備總數</span>
-        <span class="value">{{ sources.devices.data?.length ?? (sources.devices.error ? '—' : '…') }}</span>
+        <span class="value">{{ sources.devices.data?.total ?? (sources.devices.error ? '—' : '…') }}</span>
         <span v-if="sources.devices.error" class="state">無法載入</span>
       </button>
-      <button type="button" class="card" data-testid="summary-online" :aria-expanded="detail === 'online'" :disabled="!onlineDevices" @click="toggleDetail('online')">
+      <button type="button" class="card" data-testid="summary-online" :aria-expanded="detail === 'online'" :disabled="!sources.devices.data" @click="toggleDetail('online')">
         <span class="label">在線設備</span>
-        <span class="value">{{ onlineDevices?.length ?? (sources.devices.error ? '—' : '…') }}</span>
+        <span class="value">{{ sources.devices.data?.online ?? (sources.devices.error ? '—' : '…') }}</span>
         <span v-if="sources.devices.error" class="state">無法載入</span>
       </button>
       <RouterLink to="/discovered" class="card" data-testid="summary-discovered">
@@ -152,8 +194,19 @@ function usage(network: Schemas['NetworkOut']) {
       <NButton size="small" @click="load('devices')">重試</NButton>
     </div>
 
-    <section v-if="detail" class="panel" data-testid="summary-detail" :aria-label="detail === 'online' ? '在線設備' : '所有設備'">
-      <p v-if="detailDevices.length === 0" class="muted empty">目前沒有{{ detail === 'online' ? '在線的' : '' }}設備。</p>
+    <section
+      v-if="detail"
+      class="panel"
+      data-testid="summary-detail"
+      :aria-label="detail === 'online' ? '在線設備' : '所有設備'"
+      :aria-busy="!sources.deviceList.data && !sources.deviceList.error"
+    >
+      <div v-if="sources.deviceList.error" class="state-row" role="alert">
+        <span class="error">無法載入設備明細：{{ sources.deviceList.error }}</span>
+        <NButton size="small" @click="loadDeviceList">重試</NButton>
+      </div>
+      <NSkeleton v-else-if="!sources.deviceList.data" text :repeat="2" />
+      <p v-else-if="detailDevices.length === 0" class="muted empty">目前沒有{{ detail === 'online' ? '在線的' : '' }}設備。</p>
       <ul v-else class="device-links">
         <li v-for="d in detailDevices" :key="d.id">
           <RouterLink :to="`/devices/${d.id}`">{{ d.name }}</RouterLink>
@@ -233,35 +286,85 @@ function usage(network: Schemas['NetworkOut']) {
         </template>
       </div>
 
-      <section class="panel networks" data-testid="home-networks" data-region="networks" aria-labelledby="home-networks-title">
-        <h2 id="home-networks-title" class="section-title">網段配置</h2>
-        <div v-if="sources.networks.error" class="state-row" role="alert">
-          <span class="error">無法載入網段：{{ sources.networks.error }}</span>
-          <NButton size="small" @click="load('networks')">重試</NButton>
-        </div>
-        <NSkeleton v-else-if="!sources.networks.data" text :repeat="2" />
-        <p v-else-if="sources.networks.data.length === 0" class="muted empty">尚未設定網段。<RouterLink to="/networks">前往設定</RouterLink></p>
-        <ul v-else class="network-list">
-          <li v-for="n in sources.networks.data" :key="n.id">
-            <RouterLink :to="`/ip-overview?network=${n.id}`" class="network-name">{{ n.name }}</RouterLink>
-            <span class="muted mono">{{ n.cidr }}</span>
-            <template v-if="usage(n).percent !== null">
-              <div
-                class="bar"
-                role="progressbar"
-                :aria-label="`${n.name} 配置率`"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                :aria-valuenow="usage(n).percent!"
-              >
-                <span :style="{ width: `${Math.min(usage(n).percent!, 100)}%` }" />
+      <div class="side">
+        <section class="panel" data-testid="home-operations" data-region="operations" aria-labelledby="home-operations-title">
+          <div class="block-head">
+            <h2 id="home-operations-title" class="section-title">維運狀態</h2>
+            <NButton size="small" :loading="opsLoading" @click="OPS.forEach(({ key }) => load(key))">重新整理</NButton>
+          </div>
+          <ul class="rows">
+            <li v-for="{ key, title, link } in OPS" :key="key" class="op" :data-testid="`ops-${key}`" :aria-busy="!sources[key].data && !sources[key].error">
+              <RouterLink :to="link">{{ title }}</RouterLink>
+              <div v-if="sources[key].error" class="state-row" role="alert">
+                <span class="error">無法載入：{{ sources[key].error }}</span>
+                <NButton size="small" @click="load(key)">重試</NButton>
               </div>
-              <span class="usage">已配置 {{ n.assignment_count }}／{{ usage(n).capacity }}，{{ usage(n).percent }}%</span>
-            </template>
-            <span v-else class="usage muted">已配置 {{ n.assignment_count }}，沒有可配置的主機位址</span>
-          </li>
-        </ul>
-      </section>
+              <NSkeleton v-else-if="!sources[key].data" text />
+              <template v-else-if="key === 'scan'">
+                <span v-if="!lastScan">尚無掃描紀錄</span>
+                <template v-else>
+                  <span v-if="lastScan.error" class="bad">掃描失敗：{{ lastScan.error }}</span>
+                  <span v-else>找到 {{ lastScan.found_count }} 台，新設備 {{ lastScan.new_count }} 台</span>
+                  <span class="muted">{{ formatDateTime(lastScan.started_at) }}</span>
+                </template>
+              </template>
+              <template v-else-if="key === 'notifications'">
+                <span :class="{ warn: !sources.notifications.data!.channel_configured }">{{ sources.notifications.data!.channel_configured ? '管道已設定' : '管道未設定，通知不會送出' }}</span>
+                <span>近 7 天<RouterLink :to="failedLink" :class="{ bad: sources.notifications.data!.failed > 0 }">失敗 {{ sources.notifications.data!.failed }} 筆</RouterLink></span>
+                <span class="muted">統計至 {{ formatDateTime(sources.notifications.data!.until) }}</span>
+              </template>
+              <span v-else-if="sources.reviews.data!.count > 0" class="warn">{{ sources.reviews.data!.count }} 筆待核對</span>
+              <span v-else class="muted">沒有待核對的位址</span>
+            </li>
+          </ul>
+        </section>
+
+        <section class="panel networks" data-testid="home-networks" data-region="networks" aria-labelledby="home-networks-title">
+          <h2 id="home-networks-title" class="section-title">網段配置</h2>
+          <div v-if="sources.networks.error" class="state-row" role="alert">
+            <span class="error">無法載入網段：{{ sources.networks.error }}</span>
+            <NButton size="small" @click="load('networks')">重試</NButton>
+          </div>
+          <NSkeleton v-else-if="!sources.networks.data" text :repeat="2" />
+          <p v-else-if="sources.networks.data.length === 0" class="muted empty">尚未設定網段。<RouterLink to="/networks">前往設定</RouterLink></p>
+          <ul v-else class="network-list">
+            <li v-for="n in sources.networks.data" :key="n.id">
+              <RouterLink :to="`/ip-overview?network=${n.id}`" class="network-name">{{ n.name }}</RouterLink>
+              <span class="muted mono">{{ n.cidr }}</span>
+              <template v-if="usage(n).percent !== null">
+                <div
+                  class="bar"
+                  role="progressbar"
+                  :aria-label="`${n.name} 配置率`"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  :aria-valuenow="usage(n).percent!"
+                >
+                  <span :style="{ width: `${Math.min(usage(n).percent!, 100)}%` }" />
+                </div>
+                <span class="usage">已配置 {{ n.assignment_count }}／{{ usage(n).capacity }}，{{ usage(n).percent }}%</span>
+              </template>
+              <span v-else class="usage muted">已配置 {{ n.assignment_count }}，沒有可配置的主機位址</span>
+            </li>
+          </ul>
+        </section>
+
+        <section class="panel" data-testid="home-activity" data-region="activity" aria-labelledby="home-activity-title">
+          <h2 id="home-activity-title" class="section-title">近期活動</h2>
+          <div v-if="sources.activity.error" class="state-row" role="alert">
+            <span class="error">無法載入近期活動：{{ sources.activity.error }}</span>
+            <NButton size="small" @click="load('activity')">重試</NButton>
+          </div>
+          <NSkeleton v-else-if="!sources.activity.data" text :repeat="2" />
+          <p v-else-if="sources.activity.data.length === 0" class="muted empty">還沒有活動。新增設備，或儲存 Nginx、Tunnel 的設定內容後會列在這裡。</p>
+          <ol v-else class="rows">
+            <li v-for="a in sources.activity.data" :key="`${a.kind}-${a.id}`">
+              <RouterLink :to="a.link" class="activity-name">{{ a.name }}</RouterLink>
+              <span class="muted">{{ ACTIVITY_LABELS[a.kind] }}，<time :datetime="a.created_at">{{ formatDateTime(a.created_at) }}</time></span>
+            </li>
+          </ol>
+        </section>
+      </div>
     </div>
   </div>
 </template>
@@ -356,7 +459,7 @@ function usage(network: Schemas['NetworkOut']) {
   gap: 4px 8px;
 }
 
-/* 桌面待辦與網段兩欄；手機依序先待辦再網段 */
+/* 桌面待辦一欄，維運、網段與活動一欄；手機依序先待辦再其他 */
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
@@ -364,7 +467,8 @@ function usage(network: Schemas['NetworkOut']) {
   align-items: start;
 }
 
-.todos {
+.todos,
+.side {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -438,6 +542,35 @@ function usage(network: Schemas['NetworkOut']) {
 
 .rows .muted {
   font-size: var(--text-sm);
+}
+
+/* 維運狀態每列上下排：項目名稱連到明細頁，下面是結果與時間 */
+.rows .op {
+  flex-direction: column;
+  align-items: stretch;
+  font-size: var(--text-sm);
+}
+
+.op > a {
+  align-self: flex-start;
+  font-size: var(--text-body);
+}
+
+.op span > a {
+  margin-left: 4px;
+}
+
+.bad {
+  color: var(--danger);
+}
+
+.warn {
+  color: var(--amber-ink);
+}
+
+.activity-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .row-main,

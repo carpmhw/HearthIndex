@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -19,6 +19,10 @@ from app.models import (
     Renewal,
 )
 from app.schemas import (
+    BatchApplied,
+    BatchApplyTarget,
+    BatchRow,
+    BatchTarget,
     DeviceChild,
     DeviceDetailOut,
     DeviceIn,
@@ -26,14 +30,17 @@ from app.schemas import (
     DeviceRef,
     DeviceStatus,
     InheritedPower,
+    LocationBatch,
     Ref,
     RenewalRef,
+    StatusBatch,
+    UpsBatch,
     device_fields,
     device_icon,
 )
 from app.services import attachments as attachment_service
+from app.services import device_batch, scanning
 from app.services import devices as device_service
-from app.services import scanning
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -211,6 +218,32 @@ def pending_devices(db: DbSession) -> list[PendingDevice]:
         for d in devices
         if (missing := device_service.missing_items(d))
     ]
+
+
+# 批次操作預覽：逐台回傳原值、新值與不可修改原因，不寫入任何資料。
+@router.post("/batch/preview", response_model=list[BatchRow])
+def preview_batch(
+    body: Annotated[
+        LocationBatch[BatchTarget] | UpsBatch[BatchTarget] | StatusBatch[BatchTarget],
+        Body(discriminator="operation"),
+    ],
+    db: DbSession,
+) -> list[BatchRow]:
+    return device_batch.evaluate(db, device_batch.load_targets(db, body.targets), body)
+
+
+# 套用批次操作：只改指定欄位，任何一台失效就整批拒絕。
+@router.post("/batch/apply", response_model=BatchApplied)
+def apply_batch(
+    body: Annotated[
+        LocationBatch[BatchApplyTarget]
+        | UpsBatch[BatchApplyTarget]
+        | StatusBatch[BatchApplyTarget],
+        Body(discriminator="operation"),
+    ],
+    db: DbSession,
+) -> BatchApplied:
+    return BatchApplied(updated=device_batch.apply(db, body))
 
 
 @router.get("/{device_id}", response_model=DeviceDetailOut)

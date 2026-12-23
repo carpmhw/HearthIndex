@@ -117,7 +117,7 @@ test.describe('提示可讀性', () => {
       for (const [keyword, name] of [['UI-SERIAL-7781', 'UI-感測器-02'], ['UI-MODEL-5521', 'UI-無位置']]) {
         await page.goto('/')
         await page.getByRole('textbox', { name: '找設備' }).fill(keyword)
-        await page.getByRole('button', { name: '搜尋' }).click()
+        await page.getByRole('button', { name: '搜尋', exact: true }).click()
         await expect(page).toHaveURL(/\/devices\?q=/)
         await expect(page.getByTestId('device-cards')).toContainText(name)
       }

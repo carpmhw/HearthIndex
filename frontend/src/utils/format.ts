@@ -105,6 +105,12 @@ export const NOTIFY_STATUS_LABELS: Record<string, string> = {
   unconfigured: '管道未設定',
 }
 
+export const ACTIVITY_LABELS: Record<string, string> = {
+  device: '新增設備',
+  nginx: 'Nginx 設定版本',
+  tunnel: 'Tunnel 設定版本',
+}
+
 export const SCAN_TRIGGER_LABELS: Record<string, string> = {
   manual: '手動',
   schedule: '排程',

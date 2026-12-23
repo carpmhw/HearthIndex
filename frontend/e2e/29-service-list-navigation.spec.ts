@@ -1,10 +1,12 @@
-import { expect, test, type Page } from '@playwright/test'
-import { apiPost, login, pick, typeId } from './helpers'
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import { apiPost, ensureNamed, pick, typeId } from './helpers'
 
 // 服務清單的條件記憶與逐筆導覽。本檔建立專用主機與「服導-A／B／C」（清單依名稱排序），
-// 另一台主機上的「服導-Z」用來確認主機篩選確實被還原；依賴 09 號建立的 Nginx 站台與 Tunnel。
+// 另一台主機上的「服導-Z」用來確認主機篩選確實被還原。本檔可單獨執行，Nginx 站台與 Tunnel 也自行建立。
 const HOST = '服導主機'
 const NAMES = ['服導-A', '服導-B', '服導-C']
+const SITE = 'nav.example.com'
 
 const ids: Record<string, number> = {}
 
@@ -16,32 +18,24 @@ function items(page: Page) {
   return page.getByTestId('service-list').locator('> li')
 }
 
-// 以關鍵字與執行主機篩出本檔的三筆服務
-async function filterToHost(page: Page) {
+// 以關鍵字與執行主機篩出服務；預設為本檔共用的三筆
+async function filterToHost(page: Page, prefix = '服導-', host = HOST, count = 3) {
   await page.goto('/services')
-  await page.getByRole('textbox', { name: '搜尋服務' }).fill('服導-')
-  await pick(page, hostSelect(page, '執行主機'), HOST)
-  await expect(items(page)).toHaveCount(3)
+  await page.getByRole('textbox', { name: '搜尋服務' }).fill(prefix)
+  await pick(page, hostSelect(page, '執行主機'), host)
+  await expect(items(page)).toHaveCount(count)
 }
 
-// 測試失敗後 worker 會重啟並重跑 beforeAll；已存在的同名資料沿用，避免重複造成後續誤判
-test.beforeAll(async ({ browser }) => {
-  const page = await browser.newPage()
-  await login(page)
+test.beforeAll(async ({ setupPage: page }) => {
   const iot = await typeId(page, 'IoT')
-  const existing = async (path: string, name: string) =>
-    ((await (await page.request.get(`${path}?q=${encodeURIComponent(name)}`)).json()) as { id: number; name: string }[]).find((x) => x.name === name)
-  const ensureDevice = async (name: string) => (await existing('/api/devices', name)) ?? (await apiPost(page, '/api/devices', { name, type_id: iot }))
-  const ensureService = async (name: string, host: number) =>
-    ((await existing('/api/services', name)) ?? (await apiPost(page, '/api/services', { name, host_device_id: host }))).id
-  const host = await ensureDevice(HOST)
-  const other = await ensureDevice('服導其他主機')
-  for (const name of NAMES) ids[name] = await ensureService(name, host.id)
-  ids['服導-Z'] = await ensureService('服導-Z', other.id)
-  await page.close()
+  const host = await ensureNamed(page, '/api/devices', { name: HOST, type_id: iot })
+  const other = await ensureNamed(page, '/api/devices', { name: '服導其他主機', type_id: iot })
+  for (const name of NAMES) ids[name] = await ensureNamed(page, '/api/services', { name, host_device_id: host })
+  ids['服導-Z'] = await ensureNamed(page, '/api/services', { name: '服導-Z', host_device_id: other })
+  const sites = (await (await page.request.get('/api/nginx-sites')).json()) as { id: number; server_name: string }[]
+  ids.site = (sites.find((s) => s.server_name === SITE) ?? (await apiPost<{ id: number }>(page, '/api/nginx-sites', { host_device_id: host, server_name: SITE, listen_port: 80 }))).id
+  ids.tunnel = await ensureNamed(page, '/api/tunnels', { name: '服導 Tunnel', connectors: [{ device_id: host }] })
 })
-
-test.beforeEach(({ page }) => login(page))
 
 test('篩選後逐筆檢閱，回到清單、重新整理與側欄重入都保留條件', async ({ page }) => {
   await filterToHost(page)
@@ -158,26 +152,26 @@ test('較慢的舊查詢回應不覆寫新結果', async ({ page }) => {
 })
 
 test('Nginx 站台與 Tunnel 明細可回到各自清單', async ({ page }) => {
-  const first = async (path: string) => ((await (await page.request.get(path)).json()) as { id: number }[])[0].id
-  await page.goto(`/nginx-sites/${await first('/api/nginx-sites')}`)
+  await page.goto(`/nginx-sites/${ids.site}`)
   const siteBack = page.getByRole('link', { name: '回到清單' })
   await siteBack.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL('/nginx-sites')
 
-  await page.goto(`/tunnels/${await first('/api/tunnels')}`)
+  await page.goto(`/tunnels/${ids.tunnel}`)
   await page.getByRole('link', { name: '回到清單' }).click()
   await expect(page).toHaveURL('/tunnels')
 })
 
 test('已刪除的服務提供返回重查，不自動跳到另一筆', async ({ page }) => {
-  const host = (await (await page.request.get(`/api/services/${ids['服導-A']}`)).json()).host.id
-  const extra = await apiPost(page, '/api/services', { name: '服導-D', host_device_id: host })
-  await page.goto('/services')
-  await page.getByRole('textbox', { name: '搜尋服務' }).fill('服導-')
-  await pick(page, hostSelect(page, '執行主機'), HOST)
-  await expect(items(page)).toHaveCount(4)
-  await page.getByRole('link', { name: '服導-C' }).click()
+  // 會刪除服務，用本案例獨有的主機與四筆服務；名稱帶時間，重複執行也不會撞到前一次留下的資料
+  const prefix = `服刪-${Date.now()}-`
+  const hostName = `${prefix}主機`
+  const host = await apiPost(page, '/api/devices', { name: hostName, type_id: await typeId(page, 'IoT') })
+  for (const suffix of ['A', 'B', 'C']) await apiPost(page, '/api/services', { name: prefix + suffix, host_device_id: host.id })
+  const extra = await apiPost(page, '/api/services', { name: `${prefix}D`, host_device_id: host.id })
+  await filterToHost(page, prefix, hostName, 4)
+  await page.getByRole('link', { name: `${prefix}C` }).click()
   await expect(page.getByTestId('sequence-position')).toHaveText('第 3／4 筆')
 
   // 別處刪除了下一筆
@@ -191,6 +185,6 @@ test('已刪除的服務提供返回重查，不自動跳到另一筆', async ({
   await expect(items(page)).toHaveCount(3)
 
   // 重查後的順序不再包含已刪除項目
-  await page.getByRole('link', { name: '服導-C' }).click()
+  await page.getByRole('link', { name: `${prefix}C` }).click()
   await expect(page.getByTestId('sequence-position')).toHaveText('第 3／3 筆')
 })

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { CopyOutline, OpenOutline } from '@vicons/ionicons5'
 import { NButton, NIcon, NInput, NSkeleton, NTag, useDialog, useMessage } from 'naive-ui'
-import { onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AccessRouteDialog from '../components/AccessRouteDialog.vue'
 import AddressReviewPanel from '../components/AddressReviewPanel.vue'
@@ -11,6 +11,7 @@ import { REVIEW_REASON_LABELS, ROUTE_METHOD_LABELS, ROUTE_SCOPE_LABELS } from '.
 
 type Review = Schemas['ReviewOut']
 
+const route = useRoute()
 const router = useRouter()
 const message = useMessage()
 const confirm = useDialog()
@@ -44,7 +45,19 @@ watch(q, () => {
   window.clearTimeout(timer)
   timer = window.setTimeout(load, 250)
 })
-onMounted(load)
+
+// 首頁的「IP 位址核對」以 #address-review 進來：核對區與上方的待確認清單都讀取完才定位，否則會被較晚出現的內容推離畫面。
+// 焦點一併移到標題，鍵盤使用者可直接從核對區往下操作；等待期間使用者已開始操作其他欄位時不打斷
+const reviewRequested = computed(() => route.hash === '#address-review')
+let reviewLoaded = () => {}
+const reviewReady = new Promise<void>((resolve) => (reviewLoaded = resolve))
+onMounted(async () => {
+  await Promise.all([load(), reviewReady])
+  if (!reviewRequested.value || document.activeElement !== document.body) return
+  const title = document.getElementById('address-review-title')!
+  title.focus({ preventScroll: true })
+  title.scrollIntoView({ block: 'start' })
+})
 
 // 複製完整網址；非安全來源下改用後備做法，仍失敗才請使用者手動複製
 async function copy(url: string) {
@@ -103,7 +116,7 @@ function dismiss(review: Review) {
       </ul>
     </section>
 
-    <AddressReviewPanel @changed="load" />
+    <AddressReviewPanel :requested="reviewRequested" @changed="load" @loaded="reviewLoaded()" />
 
     <div class="panel filters">
       <NInput v-model:value="q" placeholder="搜尋網址、服務、站台或 Tunnel" clearable :input-props="{ 'aria-label': '搜尋存取網址' }" />

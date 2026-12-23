@@ -48,6 +48,8 @@ const lightOverrides: GlobalThemeOverrides = {
     tdColorHover: '#f6f8fa',
     borderColor: '#e3e7ec',
   },
+  // 未勾選的方框是設備清單批次選取的主要操作，Naive 預設外框接近底色；加深到對比 3:1 以上
+  Checkbox: { border: '1px solid #7d8798' },
   Steps: stepsSoftText('#5a6478'),
   // Naive 淺色標籤以狀態色直接當文字（綠 2.96:1、琥珀 3.08:1），改用各自的深色 token 讓狀態文字達 4.5:1
   Tag: {
@@ -84,6 +86,7 @@ const darkOverrides: GlobalThemeOverrides = {
     dividerColor: '#3f435a',
   },
   ...overlayRadius,
+  Checkbox: { border: '1px solid #8b95a5' },
   Steps: stepsSoftText('#a7b3c2'),
   DataTable: {
     thColor: '#272a3e',

@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field
 
 from app.icons import DeviceIcon
 from app.models import Device, Interface, IpAssignment, ServicePort
@@ -305,3 +305,71 @@ def device_fields(
         "online_status": scanning.device_state([i.presence for i in interfaces]),
         "missing": missing_items(device),
     }
+
+
+# 批次操作以「ID＋建立時間」辨識設備：SQLite 會重用已刪除的 ID，只看 ID 可能改到另一台。
+class BatchTarget(BaseModel):
+    id: int
+    created_at: datetime
+
+
+# 供電的原值與新值含方式與供電設備；名稱只供顯示，套用時不比對，UPS 改名不算衝突。
+class BatchPower(BaseModel):
+    power_supply: PowerSupply
+    power_source_id: int | None
+    power_source_name: str | None = None
+
+
+BatchValue = BatchPower | str | None
+
+
+# 套用時另帶預覽看到的原值，用來發現預覽後的變動。
+class BatchApplyTarget(BatchTarget):
+    before: BatchValue
+
+
+# 同一台重複出現時無法對應預覽結果，直接拒絕。
+def _unique_targets[T: BatchTarget](targets: list[T]) -> list[T]:
+    if len({t.id for t in targets}) != len(targets):
+        raise ValueError("設備重複")
+    return targets
+
+
+class _DeviceBatch[T: BatchTarget](BaseModel):
+    targets: Annotated[list[T], Field(min_length=1), AfterValidator(_unique_targets)]
+
+
+# 設定位置；null 或空白表示清除。
+class LocationBatch[T: BatchTarget](_DeviceBatch[T]):
+    operation: Literal["location"]
+    value: OptionalText
+
+
+# 指定供電的 UPS，同時把供電方式設為 UPS；value 是 UPS 的設備 ID。
+class UpsBatch[T: BatchTarget](_DeviceBatch[T]):
+    operation: Literal["ups"]
+    value: int
+
+
+class StatusBatch[T: BatchTarget](_DeviceBatch[T]):
+    operation: Literal["status"]
+    value: DeviceStatus
+
+
+class BatchRowError(BaseModel):
+    code: str
+    message: str
+
+
+# 預覽的一列；設備不存在或已換成另一台時沒有名稱與原值。
+class BatchRow(BaseModel):
+    id: int
+    name: str | None
+    before: BatchValue
+    after: BatchValue
+    changed: bool
+    errors: list[BatchRowError]
+
+
+class BatchApplied(BaseModel):
+    updated: int

@@ -6,6 +6,7 @@ import { useRouter } from 'vue-router'
 import { ApiError, api, unwrap, type Schemas } from '../api/client'
 import AccessRouteDialog from '../components/AccessRouteDialog.vue'
 import DependencyDialog from '../components/DependencyDialog.vue'
+import ImpactDialog from '../components/ImpactDialog.vue'
 import ServiceDialog from '../components/ServiceDialog.vue'
 import { serviceListSession } from '../serviceListSession'
 import { flowSentence } from '../utils/serviceFlow'
@@ -18,6 +19,7 @@ const dialog = useDialog()
 const service = ref<Schemas['ServiceOut'] | null>(null)
 const devices = ref<Schemas['DeviceOut'][]>([])
 const editing = ref(false)
+const impactOpen = ref(false)
 // 服務已不存在（清單結果過期、別處已刪除）；只提供回清單重查，不自行跳到另一筆以免看錯對象
 const missing = ref(false)
 
@@ -184,6 +186,7 @@ function remove() {
         </div>
         <div class="actions">
           <NButton @click="editing = true">編輯</NButton>
+          <NButton @click="impactOpen = true">故障影響</NButton>
           <NButton type="error" ghost @click="remove">刪除</NButton>
         </div>
       </div>
@@ -345,6 +348,7 @@ function remove() {
         </ul>
       </section>
 
+      <ImpactDialog v-model:show="impactOpen" kind="service" :id="service.id" :name="service.name" />
       <ServiceDialog v-model:show="editing" :service="service" :devices="devices" @saved="load" />
       <DependencyDialog v-model:show="dependencyDialog.show" :service="service" :relation="dependencyDialog.target" @saved="load" />
       <AccessRouteDialog v-model:show="accessDialog" :preset="{ method: 'direct', service_id: service.id }" @saved="load" />
