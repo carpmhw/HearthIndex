@@ -21,6 +21,7 @@ from app.routers import (
     discovered,
     exports,
     graphs,
+    home,
     imports,
     interfaces,
     ip_overview,
@@ -61,6 +62,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     overview.router,
     ip_overview.router,
     graphs.router,
+    home.router,
 ]
 
 

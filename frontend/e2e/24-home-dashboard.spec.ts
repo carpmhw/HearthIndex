@@ -34,8 +34,9 @@ const NETWORKS = [
   { id: 9402, name: '點對點', cidr: '10.0.0.0/30', notes: null, zones: [], assignment_count: 0 },
 ]
 
-type Fixture = { devices?: unknown; discovered?: unknown; anomalies?: unknown; upcoming?: unknown; pending?: unknown; networks?: unknown }
+type Fixture = { summary?: unknown; devices?: unknown; discovered?: unknown; anomalies?: unknown; upcoming?: unknown; pending?: unknown; networks?: unknown }
 const PATHS: Record<keyof Fixture, string> = {
+  summary: '/api/home/devices',
   devices: '/api/devices',
   discovered: '/api/discovered-hosts',
   anomalies: '/api/ip-anomalies',
@@ -62,7 +63,7 @@ async function mockHome(page: Page, fixture: Fixture) {
   return { counts, urls }
 }
 
-const FULL: Fixture = { devices: DEVICES, discovered: DISCOVERED, anomalies: ANOMALIES, upcoming: UPCOMING, pending: [], networks: NETWORKS }
+const FULL: Fixture = { summary: { total: 3, online: 1 }, devices: DEVICES, discovered: DISCOVERED, anomalies: ANOMALIES, upcoming: UPCOMING, pending: [], networks: NETWORKS }
 
 function summary(page: Page, key: string) {
   return page.getByTestId(`summary-${key}`)
@@ -84,8 +85,14 @@ test.describe('設備與異常摘要', () => {
     const values = page.getByTestId('home-summary').locator('[data-testid^="summary-"] .value')
     await expect(values).toHaveText(['3', '1', '6', '2'])
     await expect(page.getByTestId('home-summary').locator('[data-testid^="summary-"] .label')).toHaveText(['設備總數', '在線設備', '待確認設備', 'IP 異常'])
-    // 讀的是無篩選的預設清單
-    expect(urls.filter((u) => u.startsWith('/api/devices?') || u === '/api/devices')).toEqual(['/api/devices'])
+    // 首頁只讀數量，不下載設備清單；展開後讀的是無篩選的預設清單
+    await page.waitForLoadState('networkidle')
+    const listed = () => urls.filter((u) => u.startsWith('/api/devices?') || u === '/api/devices')
+    expect(listed()).toEqual([])
+    expect(urls.filter((u) => u.startsWith('/api/home/devices'))).toEqual(['/api/home/devices'])
+    await summary(page, 'total').click()
+    await expect(page.getByTestId('summary-detail').getByRole('link')).toHaveCount(3)
+    expect(listed()).toEqual(['/api/devices'])
 
     await page.unrouteAll()
     await page.goto('/devices')
@@ -122,10 +129,53 @@ test.describe('設備與異常摘要', () => {
     await total.click()
     await expect(detail.getByRole('link')).toHaveCount(3)
     expect(counts.devices).toBe(1)
+    expect(counts.summary).toBe(1)
 
     await expect(summary(page, 'discovered')).toHaveAttribute('href', '/discovered')
     await summary(page, 'anomalies').click()
     await expect(page.locator('#home-anomalies')).toBeInViewport()
+  })
+
+  test('明細讀取中與失敗都留在展開區，摘要數字不受影響；重試成功後收合再展開不重抓', async ({ page }) => {
+    await mockHome(page, { ...FULL, devices: undefined })
+    let requests = 0
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/devices', async (route) => {
+      requests++
+      if (requests > 1) return route.fulfill({ json: DEVICES })
+      await gate
+      await route.fulfill({ status: 500, json: { detail: { code: 'boom', message: '設備讀取失敗', field: null, conflicts: [] } } })
+    })
+    await page.goto('/')
+    await summary(page, 'total').click()
+    const detail = page.getByTestId('summary-detail')
+    await expect(detail).toHaveAttribute('aria-busy', 'true')
+    await expect(detail).not.toContainText('目前沒有')
+    // 讀取中切換到在線設備，沿用同一個請求
+    await summary(page, 'online').click()
+    release()
+    await expect(detail.getByRole('alert')).toContainText('設備讀取失敗')
+    expect(requests).toBe(1)
+    await expect(summary(page, 'total').locator('.value')).toHaveText('3')
+    await expect(summary(page, 'online').locator('.value')).toHaveText('1')
+
+    await detail.getByRole('button', { name: '重試' }).click()
+    await expect(detail.getByRole('link')).toHaveText(['HD-在線'])
+    await summary(page, 'online').click()
+    await summary(page, 'total').click()
+    await expect(detail.getByRole('link')).toHaveCount(3)
+    expect(requests).toBe(2)
+  })
+
+  test('展開時清單已與先前的數量不同：摘要數字同步成明細的結果', async ({ page }) => {
+    await mockHome(page, { ...FULL, summary: { total: 5, online: 4 } })
+    await page.goto('/')
+    await expect(summary(page, 'total').locator('.value')).toHaveText('5')
+    await summary(page, 'total').click()
+    await expect(page.getByTestId('summary-detail').getByRole('link')).toHaveCount(3)
+    await expect(summary(page, 'total').locator('.value')).toHaveText('3')
+    await expect(summary(page, 'online').locator('.value')).toHaveText('1')
   })
 })
 
@@ -135,10 +185,10 @@ test.describe('分區載入', () => {
     let failNetworks = true
     const { counts } = await mockHome(page, { discovered: DISCOVERED, anomalies: ANOMALIES, upcoming: UPCOMING, pending: [] })
     const requests: Record<string, number> = { devices: 0, networks: 0 }
-    await page.route('**/api/devices', async (route) => {
+    await page.route('**/api/home/devices', async (route) => {
       requests.devices++
       if (failDevices) return route.fulfill({ status: 500, json: { detail: { code: 'boom', message: '設備讀取失敗', field: null, conflicts: [] } } })
-      await route.fulfill({ json: DEVICES })
+      await route.fulfill({ json: { total: 3, online: 1 } })
     })
     await page.route('**/api/networks', async (route) => {
       requests.networks++

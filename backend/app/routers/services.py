@@ -1,9 +1,10 @@
+from collections.abc import Sequence
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.db import get_db, get_or_404
 from app.errors import AppError
@@ -35,7 +36,7 @@ NetworkMode = Literal["bridge", "host", "custom", "service", "container", "none"
 from app.routers.dependencies import (
     DependencyOut,
     dependency_conflicts,
-    dependency_lists,
+    dependency_map,
     port_dependency_conflicts,
 )
 from app.services import networking
@@ -179,44 +180,90 @@ def _target_port(route: AccessRoute, target: Target) -> ServicePortOut | None:
     return port_out(port) if port else None
 
 
-# 組出服務輸出：存取摘要由已確認路徑推導、反向代理由 Nginx Location 反查，都不在服務上另存。
-# 反向代理只列明確綁定此服務的規則；只填位址的規則不猜測對應服務。access_map 由呼叫端一次算好傳入。
-# nodes 是網路設定快照（networking.load_nodes），清單類呼叫端一次載入後傳入，避免逐筆重載。
-def service_out(
-    db: Session, service: Service, access_map: AccessMap, nodes: dict | None = None
-) -> ServiceOut:
-    nodes = nodes if nodes is not None else networking.load_nodes(db)
-    publisher_id = networking.publisher_of(nodes, service.id)
-    users = sorted(
-        (
-            n
-            for n in nodes.values()
-            if n.target_id == service.id and n.mode in networking.SHARED_MODES
-        ),
-        key=lambda n: n.name,
-    )
-    published_ids = [
-        k for k in nodes if k != service.id and networking.publisher_of(nodes, k) == service.id
-    ]
-    published = db.scalars(
+# 服務輸出直接讀取的關聯；清單類查詢帶上它，避免逐筆載入主機、埠與網路設定
+SERVICE_LOAD = (
+    joinedload(Service.host),
+    selectinload(Service.ports),
+    selectinload(Service.network).joinedload(ServiceNetwork.target).joinedload(Service.host),
+)
+
+
+# 組出多個服務的輸出，參照整批查詢後再分給各服務，查詢次數與服務數無關。
+# 存取摘要由已確認路徑推導、反向代理由 Nginx Location 反查，都不在服務上另存；
+# 反向代理只列明確綁定此服務的規則，只填位址的規則不猜測對應服務。access_map 由呼叫端傳入，清單篩選也要用。
+def service_outs(
+    db: Session, services: Sequence[Service], access_map: AccessMap
+) -> list[ServiceOut]:
+    ids = [s.id for s in services]
+    nodes = networking.load_nodes(db)
+    publishers = {key: networking.publisher_of(nodes, key) for key in nodes}
+    users: dict[int, list[networking.Node]] = {}
+    for node in sorted(nodes.values(), key=lambda n: n.name):
+        if node.mode in networking.SHARED_MODES:
+            users.setdefault(node.target_id, []).append(node)
+    # 由別的服務發布的映射，歸到實際發布主機埠的服務
+    shared_ids = [key for key, publisher in publishers.items() if key != publisher]
+    published: dict[int, list[ServicePort]] = {}
+    for port in db.scalars(
         select(ServicePort)
         .join(Service)
-        .where(ServicePort.service_id.in_(published_ids), ServicePort.host_port.is_not(None))
+        .where(ServicePort.service_id.in_(shared_ids), ServicePort.host_port.is_not(None))
+        .options(joinedload(ServicePort.service))
         .order_by(Service.name, ServicePort.id)
-    ).all()
-    network = service.network
-    target = network.target if network else None
-    uses, used_by = dependency_lists(db, service)
-    locations = db.scalars(
+    ):
+        published.setdefault(publishers[port.service_id], []).append(port)
+    locations: dict[int, list[NginxLocation]] = {}
+    for loc in db.scalars(
         select(NginxLocation)
         .join(NginxSite)
-        .where(NginxLocation.service_id == service.id)
+        .where(NginxLocation.service_id.in_(ids))
+        .options(joinedload(NginxLocation.site).joinedload(NginxSite.host))
         .order_by(NginxSite.server_name, NginxSite.listen_port, NginxLocation.path)
-    ).all()
-    entries = access_map.get(service.id, [])
-    pending = len(
-        db.scalars(select(AccessReview.id).where(AccessReview.service_id == service.id)).all()
+    ):
+        locations.setdefault(loc.service_id, []).append(loc)
+    pending = dict(
+        db.execute(
+            select(AccessReview.service_id, func.count())
+            .where(AccessReview.service_id.in_(ids))
+            .group_by(AccessReview.service_id)
+        ).all()
     )
+    dependencies = dependency_map(db, services)
+    return [
+        _service_out(
+            service,
+            entries=access_map.get(service.id, []),
+            publisher=nodes[publishers[service.id]],
+            users=users.get(service.id, []),
+            published=published.get(service.id, []),
+            dependencies=dependencies[service.id],
+            locations=locations.get(service.id, []),
+            pending=pending.get(service.id, 0),
+        )
+        for service in services
+    ]
+
+
+# 單一服務的輸出；與清單走同一條路，兩邊的推導規則不會分歧
+def service_out(db: Session, service: Service) -> ServiceOut:
+    return service_outs(db, [service], service_access_map(db))[0]
+
+
+# 只負責把已查好的參照組成輸出，不再查詢
+def _service_out(
+    service: Service,
+    *,
+    entries: list[tuple[AccessRoute, Target]],
+    publisher: networking.Node,
+    users: list[networking.Node],
+    published: list[ServicePort],
+    dependencies: tuple[list[DependencyOut], list[DependencyOut]],
+    locations: list[NginxLocation],
+    pending: int,
+) -> ServiceOut:
+    network = service.network
+    target = network.target if network else None
+    uses, used_by = dependencies
     return ServiceOut(
         id=service.id,
         name=service.name,
@@ -230,9 +277,7 @@ def service_out(
         )
         if target
         else None,
-        publisher=Ref(id=publisher_id, name=nodes[publisher_id].name)
-        if publisher_id != service.id
-        else None,
+        publisher=Ref(id=publisher.id, name=publisher.name) if publisher.id != service.id else None,
         network_users=[Ref(id=n.id, name=n.name) for n in users],
         published_ports=[
             PublishedPort(service=Ref(id=p.service.id, name=p.service.name), port=port_out(p))
@@ -393,15 +438,14 @@ def list_services(
     scope: Literal["unset", "internal", "external", "both"] | None = None,
     via: Literal["direct", "nginx", "tunnel"] | None = None,
 ) -> list[ServiceOut]:
-    query = select(Service).order_by(Service.name)
+    query = select(Service).options(*SERVICE_LOAD).order_by(Service.name)
     if host_device_id is not None:
         query = query.where(Service.host_device_id == host_device_id)
     if deploy_method:
         query = query.where(Service.deploy_method == deploy_method)
     access_map = service_access_map(db)
-    nodes = networking.load_nodes(db)
     needle = q.strip().lower()
-    result = []
+    matched = []
     for service in db.scalars(query):
         entries = access_map.get(service.id, [])
         if not matches_filters(entries, scope, via):
@@ -409,15 +453,15 @@ def list_services(
         texts = [service.name] + [target.url for _, target in entries]
         if needle and not any(needle in t.lower() for t in texts):
             continue
-        result.append(service_out(db, service, access_map, nodes))
-    return result
+        matched.append(service)
+    return service_outs(db, matched, access_map)
 
 
 # 單一服務；存取摘要即時由所有路徑推導
 @router.get("/{service_id}", response_model=ServiceOut)
 def get_service(service_id: int, db: DbSession) -> ServiceOut:
     service = get_or_404(db, Service, service_id, "服務")
-    return service_out(db, service, service_access_map(db))
+    return service_out(db, service)
 
 
 # 新增服務；不建立任何存取網址，內網網址由建議端點經使用者確認後才建立
@@ -427,7 +471,7 @@ def create_service(body: ServiceIn, db: DbSession) -> ServiceOut:
     _apply(db, service, body)
     db.add(service)
     db.commit()
-    return service_out(db, service, service_access_map(db))
+    return service_out(db, service)
 
 
 # 修改服務欄位；存取網址另外在網址管理維護
@@ -437,7 +481,7 @@ def update_service(service_id: int, body: ServiceIn, db: DbSession) -> ServiceOu
     _apply(db, service, body)
     db.commit()
     db.expire_all()
-    return service_out(db, service, service_access_map(db))
+    return service_out(db, service)
 
 
 # 仍被 Nginx Location、存取路徑、待確認紀錄、服務關聯參照，或有其他服務共用它的網路時不能刪除，並列出參照者。

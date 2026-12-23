@@ -3,13 +3,14 @@
 關聯只是紀錄，不是入口：不寫入存取摘要、不改網路模式或埠發布，也不會對任何服務發出請求。
 """
 
+from collections.abc import Sequence
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.db import get_db, get_or_404
 from app.errors import AppError
@@ -103,32 +104,53 @@ def dependency_out(relation: ServiceDependency) -> DependencyOut:
     )
 
 
-# 服務明細的雙向清單：「使用的服務」與「使用此服務的服務」都只列直接關聯（環狀關係不展開）。
-# 共用網路由 service_networks 投影成唯讀項目並排在最前，手填關聯依類型順序、對方名稱與主機排序。
-def dependency_lists(
-    db: Session, service: Service
-) -> tuple[list[DependencyOut], list[DependencyOut]]:
+# 每筆關聯輸出會用到的物件一次載入，避免逐筆查詢兩端服務、主機、類型與目標埠
+_RELATION_LOAD = (
+    joinedload(ServiceDependency.kind),
+    joinedload(ServiceDependency.target_port),
+    joinedload(ServiceDependency.source).joinedload(Service.host),
+    joinedload(ServiceDependency.target).joinedload(Service.host),
+)
+
+
+# 多個服務的雙向清單（服務 id →「使用的服務」與「使用此服務的服務」），查詢次數與服務數無關。
+# 都只列直接關聯（環狀關係不展開）；共用網路由 service_networks 投影成唯讀項目並排在最前，
+# 手填關聯依類型順序、對方名稱與主機排序。
+def dependency_map(
+    db: Session, services: Sequence[Service]
+) -> dict[int, tuple[list[DependencyOut], list[DependencyOut]]]:
+    ids = [s.id for s in services]
+    result: dict[int, tuple[list[DependencyOut], list[DependencyOut]]] = {i: ([], []) for i in ids}
     shared_kind = db.scalar(select(DependencyKind).where(DependencyKind.code == SHARED_NETWORK))
-    uses: list[DependencyOut] = []
-    used_by: list[DependencyOut] = []
-    network = service.network
-    if shared_kind and network and network.target is not None:
-        uses.append(_projection(shared_kind, service, network.target))
     if shared_kind:
+        for service in services:
+            if service.network and service.network.target is not None:
+                result[service.id][0].append(
+                    _projection(shared_kind, service, service.network.target)
+                )
         users = db.scalars(
             select(ServiceNetwork)
             .join(Service, Service.id == ServiceNetwork.service_id)
-            .where(ServiceNetwork.target_service_id == service.id)
+            .where(ServiceNetwork.target_service_id.in_(ids))
+            .options(
+                joinedload(ServiceNetwork.service).joinedload(Service.host),
+                joinedload(ServiceNetwork.target).joinedload(Service.host),
+            )
             .order_by(Service.name)
         )
-        used_by += [_projection(shared_kind, n.service, service) for n in users]
+        for user in users:
+            result[user.target_service_id][1].append(
+                _projection(shared_kind, user.service, user.target)
+            )
 
+    # column 是清單所屬的一端，other 是用來排序的對方
     def ordered(column, other):
         return db.scalars(
             select(ServiceDependency)
             .join(DependencyKind)
             .join(Service, Service.id == other)
-            .where(column == service.id)
+            .where(column.in_(ids))
+            .options(*_RELATION_LOAD)
             .order_by(
                 DependencyKind.sort_order,
                 DependencyKind.name,
@@ -138,15 +160,12 @@ def dependency_lists(
             )
         )
 
-    uses += [
-        dependency_out(r)
-        for r in ordered(ServiceDependency.source_service_id, ServiceDependency.target_service_id)
-    ]
-    used_by += [
-        dependency_out(r)
-        for r in ordered(ServiceDependency.target_service_id, ServiceDependency.source_service_id)
-    ]
-    return uses, used_by
+    source, target = ServiceDependency.source_service_id, ServiceDependency.target_service_id
+    for relation in ordered(source, target):
+        result[relation.source_service_id][0].append(dependency_out(relation))
+    for relation in ordered(target, source):
+        result[relation.target_service_id][1].append(dependency_out(relation))
+    return result
 
 
 def _projection(kind: DependencyKind, source: Service, target: Service) -> DependencyOut:

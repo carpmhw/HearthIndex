@@ -100,6 +100,7 @@ docker compose up -d --build      # 預設埠 8470
 ## 測試約定
 
 - **pytest**：fixtures 在 `tests/conftest.py`：`client`（已建管理員並登入）、`anon_client`、`app_settings`（暫存資料庫、關閉排程器）、`clock`（`FakeClock`，2026-12-04 10:00 台北）。每個測試獨立的暫存 SQLite。
+- `tests/test_query_costs.py` 檢查清單的 SQL 數不隨筆數成長；清單輸出新增關聯時要整批載入（服務在 `service_outs()`），不要在單筆輸出函式內查詢。
 - 掃描相關測試把 `app_settings.scanner_fixture` 指向 JSON 檔；通知測試直接替換 `client.app.state.runtime.channel`。
 - **Playwright**：在 `frontend/` 以 `corepack pnpm exec playwright install chromium` 安裝瀏覽器。
   - 單一 worker、依檔名順序執行。新測試用新的編號檔，並注意不要和其他檔的資料衝突（IP、MAC、名稱）。
@@ -108,7 +109,8 @@ docker compose up -d --build      # 預設埠 8470
     - 共用的唯讀資料在 `test.beforeAll(async ({ setupPage }) => …)` 建立，用 `helpers.ensureNamed()` 沿用同名資料，worker 重啟重跑時才不會重複。
     - 會編輯或刪除資料的案例，在案例內用 `apiPost()` 建立獨有資料（名稱加 `Date.now()`），不要動共用資料。
     - `fixtures.ts` 只加 test 範圍的 fixture：worker 範圍的會讓 Playwright 把檔案另外分組、改變執行順序。
-  - 已可單獨執行：17、24、29、39，以及不需登入的 45。**其餘 01–44 是舊檔，仍依賴前面檔案建立的資料**（01 建立管理員），須跑完整套件；其中 27 用到 17 的「導覽-A／B」，40 用到 39 的「圖-」服務與入口，這些名稱不可改。01 測首次設定，必須維持從 `@playwright/test` 匯入並最先執行。
+  - 已可單獨執行：17、24、29、39、46，以及不需登入的 45。**其餘 01–44 是舊檔，仍依賴前面檔案建立的資料**（01 建立管理員），須跑完整套件；其中 27 用到 17 的「導覽-A／B」，40 用到 39 的「圖-」服務與入口，這些名稱不可改。01 測首次設定，必須維持從 `@playwright/test` 匯入並最先執行。
+  - 46 是首頁與兩個清單的載入成本，另開埠（`E2E_PORT`＋1、＋2）與暫存快照執行；一般執行只量小型資料一次，完整量測與比較方式見 `guide/performance.md`。
   - 資料目錄是 `frontend/.e2e-data/`（每次執行清空），掃描與通知以該目錄的檔案模擬。
   - 前置資料可用 `helpers.apiPost()` 直接呼叫 API；選元素優先用角色與 `data-testid`。
   - 不要對正式部署設定 `E2E_BASE_URL` 執行：`fixtures.ts` 不會替外部網址建立管理員，但 01 仍會走首次設定，各檔也會寫入測試資料。

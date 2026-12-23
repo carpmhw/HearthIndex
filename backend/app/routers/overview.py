@@ -9,9 +9,8 @@ from app.db import get_db
 from app.models import AccessRoute, Attachment, NginxSite, Service, Tunnel, TunnelConnector
 from app.routers.attachments import AttachmentOut, attachment_out
 from app.routers.devices import device_detail, load_device
-from app.routers.services import ServiceOut, service_out
+from app.routers.services import SERVICE_LOAD, ServiceOut, service_outs
 from app.schemas import DeviceDetailOut, Ref
-from app.services import networking
 from app.services.access import service_access_map
 
 router = APIRouter(tags=["devices"])
@@ -56,6 +55,7 @@ def device_overview(device_id: int, db: DbSession) -> DeviceOverviewOut:
     child_ids = [c.id for c in detail.children]
     services = db.scalars(
         select(Service)
+        .options(*SERVICE_LOAD)
         .where(Service.host_device_id.in_([device_id, *child_ids]))
         .order_by(Service.host_device_id != device_id, Service.name)
     ).all()
@@ -75,16 +75,11 @@ def device_overview(device_id: int, db: DbSession) -> DeviceOverviewOut:
     files = db.scalars(
         select(Attachment).where(Attachment.device_id == device_id).order_by(Attachment.uploaded_at)
     ).all()
-    access_map = service_access_map(db)
-    nodes = networking.load_nodes(db)
+    outputs = service_outs(db, services, service_access_map(db))
     return DeviceOverviewOut(
         **detail.model_dump(),
         services=[
-            HostedService(
-                **service_out(db, s, access_map, nodes).model_dump(),
-                on_child=s.host_device_id != device_id,
-            )
-            for s in services
+            HostedService(**out.model_dump(), on_child=out.host.id != device_id) for out in outputs
         ],
         tunnels=[
             HostedTunnel(
