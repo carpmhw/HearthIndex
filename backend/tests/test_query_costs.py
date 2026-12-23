@@ -130,3 +130,17 @@ def test_batched_services_match_single_reads(tmp_path):
         for field in ("network_users", "published_ports", "uses", "used_by", "reverse_proxies"):
             assert any(s[field] for s in listed), field
         assert any(s["pending_reviews"] for s in listed)
+
+
+# 影響推演整批讀取關聯；設備與服務增加時只會多走訪，不會多查詢。
+def test_impact_query_count_is_constant(tmp_path):
+    def cost(devices: int, services: int) -> tuple[int, int]:
+        with _bench_client(tmp_path, devices, services) as client:
+            hosts = [s["host"]["id"] for s in client.get("/api/services").json()]
+            response = client.get(f"/api/impact/device/{max(hosts, key=hosts.count)}")
+            assert response.status_code == 200, response.text
+            return len(response.json()["items"]), int(response.headers[SQL_COUNT_HEADER])
+
+    (few, small), (many, large) = cost(10, 20), cost(40, 160)
+    assert many > few > 0
+    assert large == small

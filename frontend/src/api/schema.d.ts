@@ -1487,6 +1487,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/impact/{kind}/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Impact */
+        get: operations["impact_api_impact__kind___source_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/home/devices": {
         parameters: {
             query?: never;
@@ -2613,6 +2630,89 @@ export interface components {
             route_count: number;
             /** Connectors */
             connectors: components["schemas"]["HostedConnector"][];
+        };
+        /** ImpactAlternative */
+        ImpactAlternative: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "route" | "connector";
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Reason */
+            reason: string;
+            /** Link */
+            link: string;
+        };
+        /** ImpactItem */
+        ImpactItem: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "service" | "nginx" | "connector" | "tunnel" | "endpoint";
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Sublabel */
+            sublabel?: string | null;
+            /** Link */
+            link: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "direct" | "possible" | "monitoring";
+            /** Chain */
+            chain: components["schemas"]["ImpactStep"][];
+            /** Alternatives */
+            alternatives: components["schemas"]["ImpactAlternative"][];
+            /** Covered */
+            covered: boolean;
+        };
+        /** ImpactOut */
+        ImpactOut: {
+            source: components["schemas"]["ImpactRef"];
+            /** Items */
+            items: components["schemas"]["ImpactItem"][];
+        };
+        /** ImpactRef */
+        ImpactRef: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "service" | "nginx" | "connector" | "tunnel" | "endpoint";
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Sublabel */
+            sublabel?: string | null;
+            /** Link */
+            link: string;
+        };
+        /** ImpactStep */
+        ImpactStep: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "service" | "nginx" | "connector" | "tunnel" | "endpoint";
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Sublabel */
+            sublabel?: string | null;
+            /** Link */
+            link: string;
+            /** Reason */
+            reason: string;
         };
         /** ImportRow */
         ImportRow: {
@@ -7583,6 +7683,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GraphOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    impact_api_impact__kind___source_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "device" | "service" | "nginx" | "connector";
+                source_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImpactOut"];
                 };
             };
             /** @description Validation Error */
