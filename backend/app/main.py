@@ -32,6 +32,7 @@ from app.routers import (
     reminders,
     renewals,
     scan,
+    search,
     services,
     tunnels,
 )
@@ -47,6 +48,7 @@ PROTECTED_ROUTERS: list[APIRouter] = [
     imports.router,
     exports.router,
     scan.router,
+    search.router,
     discovered.router,
     renewals.router,
     reminders.router,

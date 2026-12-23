@@ -595,6 +595,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Global Search */
+        post: operations["global_search_api_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/discovered-hosts": {
         parameters: {
             query?: never;
@@ -3203,6 +3220,41 @@ export interface components {
             /** Offline Threshold */
             offline_threshold: number;
         };
+        /** SearchGroup */
+        SearchGroup: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "device" | "interface" | "service" | "access" | "nginx" | "tunnel";
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["SearchItem"][];
+        };
+        /** SearchIn */
+        SearchIn: {
+            /** Q */
+            q: string;
+        };
+        /** SearchItem */
+        SearchItem: {
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Context */
+            context: string;
+            /** Matched Field */
+            matched_field: string;
+            /** Owner Id */
+            owner_id: number;
+        };
+        /** SearchOut */
+        SearchOut: {
+            /** Groups */
+            groups: components["schemas"]["SearchGroup"][];
+        };
         /** ServiceAccess */
         ServiceAccess: {
             /**
@@ -4921,6 +4973,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IpAnomaly"][];
+                };
+            };
+        };
+    };
+    global_search_api_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

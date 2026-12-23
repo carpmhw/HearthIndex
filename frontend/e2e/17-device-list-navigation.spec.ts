@@ -47,7 +47,7 @@ test('篩選條件在離開清單後保留，首頁搜尋只套關鍵字，可�
   // 首頁搜尋：只以關鍵字查詢，其他條件清空
   await page.goto('/')
   await page.locator('#home-search').fill('導覽-A')
-  await page.getByRole('button', { name: '搜尋' }).click()
+  await page.getByRole('button', { name: '搜尋', exact: true }).click()
   await expect(tableRows(page)).toHaveCount(1)
   await expect(filterSelect(page, '位置')).toBeVisible()
 

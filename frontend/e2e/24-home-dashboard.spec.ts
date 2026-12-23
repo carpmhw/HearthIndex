@@ -219,7 +219,7 @@ test.describe('分區載入', () => {
     expect(requests).toEqual({ devices: 2, networks: 2 })
 
     await page.getByRole('textbox', { name: '找設備' }).fill('NAS')
-    await page.getByRole('button', { name: '搜尋' }).click()
+    await page.getByRole('button', { name: '搜尋', exact: true }).click()
     await expect(page).toHaveURL('/devices?q=NAS')
     await page.getByRole('button', { name: '清除篩選' }).click()
   })

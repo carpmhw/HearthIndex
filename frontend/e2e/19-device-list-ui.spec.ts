@@ -256,7 +256,7 @@ test.describe('手機篩選收合', () => {
     await expect(toggle).toContainText('1')
     await page.goto('/')
     await page.locator('#home-search').fill('NAS')
-    await page.getByRole('button', { name: '搜尋' }).click()
+    await page.getByRole('button', { name: '搜尋', exact: true }).click()
     await expect(page.getByRole('textbox', { name: '搜尋設備' })).toHaveValue('NAS')
     await expect(toggle).toContainText('0')
     await page.getByRole('button', { name: '清除篩選' }).click()
