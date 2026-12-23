@@ -226,7 +226,7 @@ cd frontend && corepack pnpm test                         # 前端單元測試�
 cd frontend && corepack pnpm build && corepack pnpm e2e   # 端對端測試（Playwright）
 ```
 
-端對端測試使用 `@playwright/test` 1.65.1（Chromium revision 1255），首次執行前先安裝瀏覽器：
+端對端測試使用 `@playwright/test` 1.66.0（Chromium revision 1259），首次執行前先安裝瀏覽器：
 
 ```bash
 cd frontend && corepack pnpm exec playwright install chromium
