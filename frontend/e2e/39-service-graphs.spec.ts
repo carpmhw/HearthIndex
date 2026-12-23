@@ -1,19 +1,18 @@
-import { expect, test, type Page } from '@playwright/test'
-import { apiPost, login, typeId } from './helpers'
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures'
+import { apiPost, typeId } from './helpers'
 
 // 服務依賴圖與存取圖的跨服務追蹤。「圖 Mint」跑 圖-Grafana、圖-Prometheus、圖-cAdvisor，「圖 PVE」跑另一個 圖-cAdvisor；
 // Grafana 查詢 Prometheus，Prometheus 採集兩個 cAdvisor（8100 /metrics）。
 // 內網 http://192.168.50.151/ 直接到 圖-前端，圖-前端 代理轉發到 圖-後端，圖-後端 依賴 圖-資料庫。
+// 本檔可單獨執行；案例只讀取這些資料，40 號也會用到，不可修改或改名。
 const ids: Record<string, number> = {}
 
 // 測試失敗後 worker 會重跑 beforeAll；已建立的資料沿用
-test.beforeAll(async ({ browser }) => {
-  const page = await browser.newPage()
-  await login(page)
+test.beforeAll(async ({ setupPage: page }) => {
   const found = (await (await page.request.get('/api/services?q=圖-')).json()) as { id: number; name: string; host: { name: string } }[]
   if (found.length) {
     for (const s of found) ids[`${s.name}@${s.host.name}`] = s.id
-    await page.close()
     return
   }
   const mint = (await apiPost(page, '/api/devices', { name: '圖 Mint', type_id: await typeId(page, '迷你主機') })).id
@@ -39,10 +38,7 @@ test.beforeAll(async ({ browser }) => {
   await relate(front, back, 'proxy')
   await relate(back, db, 'database')
   await apiPost(page, '/api/access-endpoints', { url: 'http://192.168.50.151/', routes: [{ scope: 'internal', method: 'direct', service_id: front.id }] })
-  await page.close()
 })
-
-test.beforeEach(({ page }) => login(page))
 
 function node(page: Page, label: string) {
   return page.locator('.vue-flow__node', { has: page.getByTestId('graph-node').filter({ hasText: label }) })

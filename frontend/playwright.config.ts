@@ -8,7 +8,7 @@ export const dataDir = path.join(here, '.e2e-data')
 const port = Number(process.env.E2E_PORT ?? 8765)
 
 // 端對端測試：以建置後的前端 + 真正的 FastAPI 後端執行，每次測試從空白資料庫開始。
-// 測試之間共用同一個資料庫且有先後依賴（先建立管理員），因此固定單一 worker 依檔名順序執行。
+// 測試之間共用同一個資料庫，且未改用 e2e/fixtures.ts 的舊檔仍有先後依賴（先建立管理員），因此固定單一 worker 依檔名順序執行。
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,

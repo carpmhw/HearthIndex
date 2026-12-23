@@ -1,8 +1,19 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 export const ADMIN = { username: 'admin', password: 'correct horse battery' }
 
-// 以 UI 登入；管理員帳號由 01-auth 測試建立，後續測試檔都依賴它。
+// 確保管理員存在，讓測試檔不必先跑 01-auth。只有本機由 Playwright 啟動的空庫才會自動建立；
+// 對外部網址（E2E_BASE_URL）刻意只回報錯誤，避免在別人的部署留下已知密碼的管理員。
+export async function ensureAdmin(request: APIRequestContext) {
+  const status = await request.get('/api/auth/status')
+  expect(status.ok(), `/api/auth/status ${await status.text()}`).toBeTruthy()
+  if (!((await status.json()) as { setup_required: boolean }).setup_required) return
+  if (process.env.E2E_BASE_URL) throw new Error('外部環境尚未設定管理員；測試不會自動建立管理員，請先自行完成首次設定')
+  const setup = await request.post('/api/auth/setup', { data: ADMIN })
+  expect(setup.ok(), `/api/auth/setup ${await setup.text()}`).toBeTruthy()
+}
+
+// 以 UI 登入；管理員須已存在。改用 fixtures.ts 的測試檔由前置確保，其餘舊檔仍依賴 01-auth 建立。
 export async function login(page: Page) {
   await page.goto('/login')
   await page.fill('input[name=username]', ADMIN.username)
@@ -42,6 +53,13 @@ export async function apiPost<T = { id: number }>(page: Page, path: string, body
   const response = await page.request.post(path, { data: body })
   expect(response.ok(), `${path} ${await response.text()}`).toBeTruthy()
   return (await response.json()) as T
+}
+
+// 依名稱沿用或建立設備、服務、Tunnel 等有 name 欄位的資料，回傳 id。
+// 案例失敗後 worker 會重啟並重跑 beforeAll，沿用同名資料才不會因重複建立而連帶影響其他案例。
+export async function ensureNamed(page: Page, path: string, body: { name: string } & Record<string, unknown>): Promise<number> {
+  const rows = (await (await page.request.get(path, { params: { q: body.name } })).json()) as { id: number; name: string }[]
+  return (rows.find((row) => row.name === body.name) ?? (await apiPost<{ id: number }>(page, path, body))).id
 }
 
 // 依名稱取得設備類型 id。

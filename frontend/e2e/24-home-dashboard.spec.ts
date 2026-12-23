@@ -1,9 +1,12 @@
-import { expect, test, type Page, type Route } from '@playwright/test'
-import { login, pick } from './helpers'
+import type { Page, Route } from '@playwright/test'
+import { expect, test } from './fixtures'
+import { ensureNamed, pick, typeId } from './helpers'
 
 // 首頁摘要、待辦優先順序與網段配置率。
 // e2e 共用同一個資料庫，總數無法剛好是規格情境的數字，因此精確數字以攔截 API 回應的固定資料驗證；
-// 另有一項不攔截的測試，核對首頁數字與 API 實際結果一致。
+// 另有不攔截的測試，核對首頁數字與 API 實際結果一致。本檔可單獨執行，自備一台設備供位置篩選與實際數字使用；
+// 網段用資料遷移建立的預設網段。
+const PLACE = '首頁測試區'
 
 // 規格情境：使用中兩台（一台在線且兩張網卡、一台未知）、閒置離線一台；已淘汰的設備預設清單本來就不回傳
 const DEVICES = [
@@ -65,14 +68,16 @@ function summary(page: Page, key: string) {
   return page.getByTestId(`summary-${key}`)
 }
 
-test.beforeEach(({ page }) => login(page))
+test.beforeAll(async ({ setupPage: page }) => {
+  await ensureNamed(page, '/api/devices', { name: 'HD-實際設備', type_id: await typeId(page, 'IoT'), location: PLACE })
+})
 
 test.describe('設備與異常摘要', () => {
   test('依序顯示總數、在線、待確認、異常（3、1、6、2），清單已保存的篩選不影響', async ({ page }) => {
     // 先在設備清單保存一個位置篩選
     await page.goto('/devices')
     const filters = page.locator('.filters')
-    await pick(page, filters.locator('.n-base-selection').filter({ hasText: '位置' }), '儲藏室PK')
+    await pick(page, filters.locator('.n-base-selection').filter({ hasText: '位置' }), PLACE)
 
     const { urls } = await mockHome(page, FULL)
     await page.goto('/')
@@ -84,7 +89,7 @@ test.describe('設備與異常摘要', () => {
 
     await page.unrouteAll()
     await page.goto('/devices')
-    await expect(page.locator('.filters .n-base-selection').filter({ hasText: '儲藏室PK' })).toBeVisible()
+    await expect(page.locator('.filters .n-base-selection').filter({ hasText: PLACE })).toBeVisible()
     await page.getByRole('button', { name: '清除篩選' }).click()
   })
 
@@ -92,6 +97,8 @@ test.describe('設備與異常摘要', () => {
     const devices = (await (await page.request.get('/api/devices')).json()) as { online_status: string }[]
     const discovered = (await (await page.request.get('/api/discovered-hosts')).json()) as unknown[]
     const anomalies = (await (await page.request.get('/api/ip-anomalies')).json()) as unknown[]
+    // 單獨執行時也至少有本檔的設備，避免只比對到 0 與 0
+    expect(devices.length).toBeGreaterThan(0)
     await page.goto('/')
     await expect(summary(page, 'total').locator('.value')).toHaveText(String(devices.length))
     await expect(summary(page, 'online').locator('.value')).toHaveText(String(devices.filter((d) => d.online_status === 'online').length))
