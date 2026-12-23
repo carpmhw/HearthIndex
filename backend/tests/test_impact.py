@@ -324,6 +324,77 @@ def test_only_matching_location_is_affected(client):
     ]
 
 
+# 站台本身會停機，但經由 Location 的原因更短時改用較短的；同站台的其他網址仍以站台停機解釋。
+def test_site_uses_shorter_location_reason(client):
+    host = make_device(client, "主機", "Proxmox 主機")
+    outer = make_device(client, "外層", "虛擬機", installed_in_id=host["id"])
+    inner = make_device(client, "內層", "虛擬機", installed_in_id=outer["id"])
+    far = make_device(client, "遠端", "NAS")
+    app, other = service(client, "A", host), service(client, "其他", far)
+    # 兩者互相依賴形成循環，不影響最短鏈
+    uses(client, app, other)
+    uses(client, other, app)
+    remote = service(client, "無關", far)
+    proxy = site(client, "x.lan", inner, {"/": app, "/a/": app, "/remote/": remote})
+    endpoint(client, "http://x.lan/remote/", via_site(proxy))
+    result = impact(client, "device", host)
+    assert [i["label"] for i in result["items"]].count("x.lan:80") == 1
+    # 同一服務有多條規則時固定取路徑排序最前的
+    assert chain(result, "nginx", "x.lan:80") == [
+        ("部署於", "A"),
+        ("Location / 代理到此服務", "x.lan:80"),
+    ]
+    assert find(result, "nginx", "x.lan:80")["level"] == "possible"
+    assert chain(result, "endpoint", "http://x.lan/remote/") == [
+        ("安裝於", "外層"),
+        ("安裝於", "內層"),
+        ("部署於", "x.lan:80"),
+        ("內網路徑經此站台", "http://x.lan/remote/"),
+    ]
+
+
+# 同長時依前一步的種類與 ID 決定：設備先於服務，服務之間取 ID 較小者，與登記順序無關。
+def test_equal_length_site_reason_is_stable(client):
+    host = make_device(client, "主機", "Proxmox 主機")
+    outer = make_device(client, "外層", "虛擬機", installed_in_id=host["id"])
+    inner = make_device(client, "內層", "虛擬機", installed_in_id=outer["id"])
+    first, second = service(client, "甲", host), service(client, "乙", host)
+    site(client, "near.lan", outer, {"/": first})
+    site(client, "deep.lan", inner, {"/a/": second, "/b/": first})
+    result = impact(client, "device", host)
+    assert chain(result, "nginx", "near.lan:80") == [("安裝於", "外層"), ("部署於", "near.lan:80")]
+    assert chain(result, "nginx", "deep.lan:80") == [
+        ("部署於", "甲"),
+        ("Location /b/ 代理到此服務", "deep.lan:80"),
+    ]
+
+
+# 來源監控著依賴它的服務時，提示會繞回來源，但來源不列入。
+def test_hint_back_to_source_is_ignored(client):
+    host = make_device(client, "主機", "NAS")
+    source, user = service(client, "來源", host), service(client, "使用者", host)
+    uses(client, user, source)
+    uses(client, source, user, "metrics_scrape")
+    assert levels(impact(client, "service", source)) == [("service", "使用者", "possible")]
+
+
+# 監控提示即使比較短，也不取代實際依賴的原因與程度。
+def test_real_dependency_wins_over_shorter_hint(client):
+    host = make_device(client, "主機", "Proxmox 主機")
+    vm = make_device(client, "VM", "虛擬機", installed_in_id=host["id"])
+    exporter, db = service(client, "Exporter", host), service(client, "資料庫", vm)
+    monitor = service(client, "監控", make_device(client, "監控主機", "NAS"))
+    uses(client, monitor, exporter, "metrics_scrape")
+    uses(client, monitor, db)
+    result = impact(client, "device", host)
+    assert find(result, "service", "監控")["level"] == "possible"
+    assert chain(result, "service", "監控") == [
+        ("安裝於", "VM"),
+        ("部署於", "資料庫"),
+        ("依賴：資料庫", "監控"),
+    ]
+
+
 # ── 備援 ──
 
 
@@ -417,6 +488,153 @@ def test_stale_relations_do_not_hide_backups(client):
     item = find(impact(client, "nginx", main), "endpoint", "http://app.lan/")
     assert backups(item) == ([("route", "內網・Nginx app.lan:80 → 應用")], True)
     assert "備用代理" in item["alternatives"][0]["reason"]
+
+
+# 只經由已淘汰／已轉出宿主（含其中的 VM）上站台的網址早已不通，後面的服務停機不會再牽連它。
+@pytest.mark.parametrize("status", ["retired", "transferred"])
+@pytest.mark.parametrize("nested", [False, True])
+def test_route_through_excluded_site_is_ignored(client, status, nested):
+    host = make_device(client, "主機", "NAS")
+    old = make_device(client, "舊主機", "Proxmox 主機", status=status)
+    where = make_device(client, "舊 VM", "虛擬機", installed_in_id=old["id"]) if nested else old
+    app = service(client, "應用", host)
+    gone, other = site(client, "x.lan", where, {"/": app}), site(client, "y.lan", old, {"/": app})
+    endpoint(client, "http://x.lan", via_site(gone), via_site(other))
+    assert impact(client, "service", app)["items"] == []
+    # 同一網址另有有效路徑時仍要列入一次，原因也只來自有效路徑
+    live = site(client, "z.lan", make_device(client, "代理主機", "NAS"), {"/": app})
+    endpoint(client, "http://z.lan", via_site(gone), via_site(live), direct(app, "external"))
+    result = impact(client, "service", app)
+    assert levels(result) == [
+        ("endpoint", "http://z.lan/", "direct"),
+        ("nginx", "z.lan:80", "possible"),
+    ]
+    # 明確查詢舊站台時照常列出它的網址；另一個舊站台不能當候選，使用中的可以
+    result = impact(client, "nginx", gone)
+    assert levels(result) == [
+        ("endpoint", "http://x.lan/", "direct"),
+        ("endpoint", "http://z.lan/", "direct"),
+    ]
+    assert backups(find(result, "endpoint", "http://x.lan/")) == ([], False)
+    assert backups(find(result, "endpoint", "http://z.lan/")) == (
+        [("route", "內網・Nginx z.lan:80 → 應用")],
+        True,
+    )
+
+
+# 查詢舊紀錄時視同它所在的主機仍在運作：站台、服務與 Connector 都在同一台舊主機時，網址照常列出，
+# 但同主機的其他對象不列入，也不當候選。
+@pytest.mark.parametrize("nested", [False, True])
+def test_old_records_on_the_same_host_can_be_queried(client, nested):
+    old = make_device(client, "舊主機", "Proxmox 主機", status="retired")
+    inside = make_device(client, "舊 VM", "虛擬機", installed_in_id=old["id"]) if nested else old
+    app = service(client, "舊服務", inside)
+    proxy, spare = (site(client, name, old, {"/": app}) for name in ("a.lan", "b.lan"))
+    channel = tunnel(client, "舊通道", old)
+    endpoint(client, "http://old.lan", via_site(proxy), via_site(spare))
+    endpoint(client, "https://old.example.com", via_tunnel(channel, app))
+    lan = ("endpoint", "http://old.lan/", "direct")
+    result = impact(client, "nginx", proxy)
+    assert levels(result) == [lan]
+    assert backups(result["items"][0]) == ([], False)
+    assert levels(impact(client, "service", app)) == [
+        lan,
+        ("endpoint", "https://old.example.com/", "direct"),
+    ]
+    assert levels(impact(client, "connector", channel["connectors"][0])) == [
+        ("tunnel", "舊通道", "direct"),
+        ("endpoint", "https://old.example.com/", "possible"),
+    ]
+
+
+# 例外只及於來源所在的主機；舊站台指向另一台已淘汰主機的規則仍視為失效。
+def test_querying_old_site_still_ignores_other_retired_hosts(client):
+    old = make_device(client, "舊主機", "NAS", status="retired")
+    gone = service(client, "B", make_device(client, "另一台舊主機", "NAS", status="retired"))
+    app = service(client, "A", make_device(client, "主機", "NAS"))
+    main = site(client, "x.lan", old, {"/api/": app, "/old/": gone})
+    spare = site(client, "x.lan", make_device(client, "備用代理", "NAS"), {"/api/": app})
+    endpoint(client, "http://x.lan", via_site(main), via_site(spare))
+    item = find(impact(client, "nginx", main), "endpoint", "http://x.lan/")
+    assert backups(item) == ([("route", "內網・Nginx x.lan:80 → A")], True)
+
+
+# 查詢舊紀錄時，同一台舊主機的其他對象本來就不會有候選，不能算成這次的備援缺口。
+def test_old_neighbours_do_not_lower_coverage(client):
+    old = make_device(client, "舊主機", "NAS", status="retired")
+    new = make_device(client, "新主機", "NAS")
+    app = service(client, "A", make_device(client, "主機", "NAS"))
+    paths = {"/api/": app, "/old/": service(client, "B", old)}
+    channel = tunnel(client, "home", old, new)
+    live = site(client, "x.example.com", make_device(client, "代理主機", "NAS"), paths)
+    route = {
+        "scope": "external",
+        "method": "tunnel_nginx",
+        "tunnel_id": channel["id"],
+        "nginx_site_id": live["id"],
+        "internal_address": "http://proxy:80",
+    }
+    endpoint(client, "https://x.example.com", route)
+    result = impact(client, "connector", channel["connectors"][0])
+    item = find(result, "endpoint", "https://x.example.com/")
+    assert backups(item) == ([("connector", "home（新主機）")], True)
+    # 查詢舊主站、備站只承接 /api/ 時也一樣
+    main = site(client, "y.lan", old, paths)
+    spare = site(client, "y.lan", new, {"/api/": app})
+    endpoint(client, "http://y.lan", via_site(main), via_site(spare))
+    item = find(impact(client, "nginx", main), "endpoint", "http://y.lan/")
+    assert backups(item) == ([("route", "內網・Nginx y.lan:80 → A")], True)
+
+
+# 只填位址、沒有綁定服務的規則無從比較替代，站台停機時仍要列出網址。
+def test_route_without_service_is_listed_without_backup(client):
+    main = site(client, "x.lan", make_device(client, "代理主機", "NAS"), {})
+    body = {"path": "/", "upstream": "http://192.168.1.9:80"}
+    post(client, f"/api/nginx-sites/{main['id']}/locations", body)
+    endpoint(client, "http://x.lan", via_site(main))
+    result = impact(client, "nginx", main)
+    assert levels(result) == [("endpoint", "http://x.lan/", "direct")]
+    assert backups(result["items"][0]) == ([], False)
+
+
+# 指向已淘汰宿主上服務的 Location 早就失效，不該把完整備援降為部分；宿主還在使用時才算缺口。
+@pytest.mark.parametrize(("status", "covered"), [("retired", True), ("active", False)])
+def test_excluded_location_does_not_lower_coverage(client, status, covered):
+    proxy, spare = make_device(client, "代理主機", "NAS"), make_device(client, "備用代理", "NAS")
+    app = service(client, "A", make_device(client, "主機", "NAS"))
+    old = service(client, "B", make_device(client, "B 主機", "NAS", status=status))
+    main = site(client, "x.lan", proxy, {"/api/": app, "/old/": old})
+    endpoint(
+        client,
+        "http://x.lan",
+        via_site(main),
+        via_site(site(client, "x.lan", spare, {"/api/": app})),
+    )
+    item = find(impact(client, "nginx", main), "endpoint", "http://x.lan/")
+    assert backups(item) == ([("route", "內網・Nginx x.lan:80 → A")], covered)
+    assert item["level"] == "direct"
+
+
+# 站台的規則全部指向已淘汰宿主時，整條路徑視為原本就不通。
+def test_route_with_only_excluded_services_is_ignored(client):
+    old = make_device(client, "舊主機", "NAS", status="retired")
+    paths = {"/a/": service(client, "甲", old), "/b/": service(client, "乙", old)}
+    main = site(client, "x.lan", make_device(client, "代理主機", "NAS"), paths)
+    endpoint(client, "http://x.lan", via_site(main))
+    assert impact(client, "nginx", main)["items"] == []
+
+
+# 這次才跟著停機的服務原本有效，仍算缺少備援的分支，不能和已淘汰的一樣略過。
+def test_service_going_down_now_still_counts(client):
+    proxy, spare = make_device(client, "代理主機", "NAS"), make_device(client, "備用代理", "NAS")
+    app = service(client, "A", make_device(client, "主機", "NAS"))
+    paths = {"/api/": app, "/local/": service(client, "B", proxy)}
+    sites = [site(client, "x.lan", where, paths) for where in (proxy, spare)]
+    endpoint(client, "http://x.lan", *map(via_site, sites))
+    item = find(impact(client, "device", proxy), "endpoint", "http://x.lan/")
+    assert backups(item) == ([("route", "內網・Nginx x.lan:80 → A")], False)
+    # 只停站台時 B 仍在，兩條分支都有候選
+    assert find(impact(client, "nginx", sites[0]), "endpoint", "http://x.lan/")["covered"]
 
 
 # 一條路徑抵達多個服務時逐一列出；網址本身沒有對應規則不算缺少備援。

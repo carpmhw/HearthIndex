@@ -94,6 +94,7 @@ class _World:
     """一次載入的登記關係：edges 會繼續擴散，hints 只提示不擴散。"""
 
     # 加入順序決定同一對節點以哪種關係為代表：結構關係在前，一般依賴最後。
+    # 網址路徑要先知道哪些對象已排除才能判斷有效與否，另由 add_routes 載入。
     def __init__(self, db: Session) -> None:
         self.refs: dict[Node, ImpactRef] = {}
         self.edges: dict[Node, list[_Edge]] = defaultdict(list)
@@ -146,9 +147,6 @@ class _World:
                 self._edge(("device", c.device_id), node, "部署於")
                 self._edge(node, ("tunnel", t.id), "所屬通道")
 
-        for route in load_routes(db):
-            self._add_route(route)
-
         relations = select(ServiceDependency).options(joinedload(ServiceDependency.kind))
         for r in db.scalars(relations.order_by(ServiceDependency.id)):
             provider: Node = ("service", r.target_service_id)
@@ -171,29 +169,38 @@ class _World:
         self.edges[provider].append(_Edge(user, reason, level))
 
     # 網址依賴路徑上的通道、站台，以及由 Location 展開後實際抵達的每個服務。
-    def _add_route(self, route: AccessRoute) -> None:
-        endpoint: Node = ("endpoint", route.endpoint_id)
-        self._add("endpoint", route.endpoint_id, route_url(route), f"/access/{route.endpoint_id}")
-        scope = SCOPE_LABELS[route.scope]
-        if route.tunnel_id is not None:
-            self._edge(("tunnel", route.tunnel_id), endpoint, f"{scope}路徑經此 Tunnel")
-        if route.nginx_site_id is not None:
-            self._edge(("nginx", route.nginx_site_id), endpoint, f"{scope}路徑經此站台")
-        targets = route_targets(route)
-        for target in targets:
-            if route.nginx_site_id and target.location is None and len(targets) > 1:
-                # 網址本身沒有對應規則，只有子路徑會抵達服務，不當成一個缺少備援的目標
+    # 經過或抵達 dead 的分支在推演前就不通，不建立關係也不列入備援分組；
+    # 只在顯示時過濾的話，備援仍會把它們算成缺口。
+    def add_routes(self, db: Session, dead: set[Node]) -> None:
+        for route in load_routes(db):
+            if ("nginx", route.nginx_site_id) in dead:
                 continue
-            if target.service is None:
-                # 不知道抵達哪個服務就無從比較，自成一組，不會與其他路徑互為替代
-                self.branches[endpoint].append(_Branch((route.id, target.url), route, None))
+            endpoint: Node = ("endpoint", route.endpoint_id)
+            scope = SCOPE_LABELS[route.scope]
+            targets = route_targets(route)
+            branches = []
+            for target in targets:
+                if route.nginx_site_id and target.location is None and len(targets) > 1:
+                    # 網址本身沒有對應規則，只有子路徑會抵達服務，不當成一個缺少備援的目標
+                    continue
+                if target.service is None:
+                    # 不知道抵達哪個服務就無從比較，自成一組，不會與其他路徑互為替代
+                    branches.append(_Branch((route.id, target.url), route, None))
+                    continue
+                service: Node = ("service", target.service.id)
+                if service in dead:
+                    continue
+                location = f"經 Location {target.location.path} " if target.location else ""
+                self._edge(service, endpoint, f"{scope}路徑{location}抵達此服務")
+                branches.append(_Branch((target.url, route.scope, service), route, service))
+            if not branches:
                 continue
-            service: Node = ("service", target.service.id)
-            location = f"經 Location {target.location.path} " if target.location else ""
-            self._edge(service, endpoint, f"{scope}路徑{location}抵達此服務")
-            self.branches[endpoint].append(
-                _Branch((target.url, route.scope, service), route, service)
-            )
+            self.branches[endpoint] += branches
+            self._add("endpoint", route.endpoint_id, route_url(route), f"/access/{endpoint[1]}")
+            if route.tunnel_id is not None:
+                self._edge(("tunnel", route.tunnel_id), endpoint, f"{scope}路徑經此 Tunnel")
+            if route.nginx_site_id is not None:
+                self._edge(("nginx", route.nginx_site_id), endpoint, f"{scope}路徑經此站台")
 
 
 # 由起點廣度優先走訪，回傳每個到達的對象與它的前一步；同層依種類與 ID 處理，結果不受登記順序影響。
@@ -223,6 +230,7 @@ class _Backups:
     def __init__(self, world: _World, down: set[Node], offline: set[Node]) -> None:
         self.world = world
         self.down = down
+        self.offline = offline
         self.out = down | offline
         self.groups: dict[tuple, dict[tuple, ImpactAlternative]] = defaultdict(dict)
         for branches in world.branches.values():
@@ -283,16 +291,18 @@ class _Backups:
             return found, bool(found)
         if kind != "endpoint":
             return [], False
-        # 只看受影響的路徑：經過的通道、站台或服務有任一個停機
+        # 只看受影響的路徑：經過的通道、站台或服務有任一個停機。
+        # 查詢舊紀錄時會保留同主機的其他舊對象，它們本來就沒有候選，不算這次的缺口
         groups = [
             self.groups[b.key]
             for b in self.world.branches[node]
-            if not self.down.isdisjoint(
+            if self.offline.isdisjoint({("nginx", b.route.nginx_site_id), b.service})
+            and not self.down.isdisjoint(
                 {("tunnel", b.route.tunnel_id), ("nginx", b.route.nginx_site_id), b.service}
             )
         ]
         merged = {key: alternative for group in groups for key, alternative in group.items()}
-        return list(merged.values()), all(groups)
+        return list(merged.values()), bool(groups) and all(groups)
 
 
 # 推演單一來源停機的影響；來源不存在回 404。
@@ -311,27 +321,34 @@ def analyze(db: Session, kind: SourceKind, source_id: int) -> ImpactOut:
 
     inactive = world.inactive - {source}
     offline = inactive | _spread(world, inactive, {source}, _HOSTED).keys()
+    # 查詢舊紀錄時視同它所在的主機仍在運作，否則同主機的站台與服務會讓它的網址全部消失；
+    # 只放寬路徑是否有效，同主機的其他對象仍屬 offline，不列入也不當候選
+    dead = inactive - {d for d in inactive if source in _spread(world, [d], set(), _HOSTED)}
+    world.add_routes(db, dead | _spread(world, dead, {source}, _HOSTED).keys())
     reached = _spread(world, [source], offline)
-    down = {source, *reached}
-    # 提示放在走訪結果之後，沿用走訪順序取最短原因鏈；已確定受影響的對象不再重複提示
-    hinted: dict[Node, tuple[Node, _Edge]] = {}
-    for node in [source, *reached]:
+    # 走訪順序即「步數、種類、ID」的順序，前一步排得越前，原因鏈越短越優先
+    order = {node: i for i, node in enumerate([source, *reached])}
+    # 每個對象最後一步的原因。提示只能當最後一步：不改 reached，其他網址才不會沿提示擴散。
+    # 站台的 Location 提示較短時取代部署原因；監控提示不取代實際依賴
+    reasons = dict(reached)
+    for node, position in order.items():
         for edge in world.hints[node]:
-            if edge.target not in down and edge.target not in offline:
-                hinted.setdefault(edge.target, (node, edge))
+            if edge.target in offline or edge.target == source:
+                continue
+            current = reasons.get(edge.target)
+            if current is None or (edge.target[0] == "nginx" and position < order[current[0]]):
+                reasons[edge.target] = (node, edge)
 
-    backups = _Backups(world, down, offline)
-    parents = reached | hinted
+    backups = _Backups(world, set(order), offline)
     items = []
-    for node, (parent, edge) in parents.items():
-        steps = []
-        current = node
+    for node, (parent, edge) in reasons.items():
+        steps = [ImpactStep(**world.refs[node].model_dump(), reason=edge.reason)]
+        current = parent
         while current != source:
-            previous, step = parents[current]
-            ref = world.refs[current].model_dump()
-            steps.append(ImpactStep(**ref, reason=step.reason))
+            previous, step = reached[current]
+            steps.append(ImpactStep(**world.refs[current].model_dump(), reason=step.reason))
             current = previous
-        level = edge.level if node in hinted or parent == source else "possible"
+        level = edge.level if node not in reached or parent == source else "possible"
         alternatives, covered = backups.of(node)
         items.append(
             ImpactItem(
